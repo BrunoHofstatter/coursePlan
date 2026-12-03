@@ -30,6 +30,8 @@ export interface Course {
   prerequisites: string[]
   /** Mandatory credits needed (done or planned earlier), if any. */
   minCredits?: number
+  /** The auto-plan puts this course in the plan's last semester (TCC). Manual planning ignores it. */
+  mustBeLast?: boolean
   /** True when the course has no official code: `code` is then an internal id, not shown in the UI. */
   noOfficialCode?: boolean
 }
