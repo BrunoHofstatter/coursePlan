@@ -11,10 +11,12 @@ import { DoneScreen } from './ui/screens/DoneScreen'
 import { PathScreen } from './ui/screens/PathScreen'
 import { SemesterScreen } from './ui/screens/SemesterScreen'
 import { WarningsScreen } from './ui/screens/WarningsScreen'
+import { AutoPlanSheet } from './ui/sheets/AutoPlanSheet'
 import { CourseSheet } from './ui/sheets/CourseSheet'
 import { PlansSheet } from './ui/sheets/PlansSheet'
 import { SemesterEndSheet } from './ui/sheets/SemesterEndSheet'
 import { curriculum, useAppState } from './ui/state'
+import { useSlack } from './ui/useSlack'
 import { plural } from './ui/text'
 
 type Tab = 'semestre' | 'caminho' | 'feitas' | 'avisos'
@@ -26,7 +28,7 @@ const TABS: { id: Tab; label: string; Icon: typeof Calendar }[] = [
 ]
 const isTab = (s: string): s is Tab => TABS.some((t) => t.id === s)
 
-type SheetState = { kind: 'course'; code: string; semester: number } | { kind: 'plans' }
+type SheetState = { kind: 'course'; code: string; semester: number } | { kind: 'plans' } | { kind: 'autoplan' }
 
 export default function App({ today: todayProp }: { today?: Date } = {}) {
   const [today, setToday] = useState(() => todayProp ?? new Date())
@@ -37,6 +39,7 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
   const [sheetOpen, setSheetOpen] = useState(false)
   // Bumped each time the plans sheet opens, so it starts fresh (no leftover confirmations).
   const [plansKey, setPlansKey] = useState(0)
+  const [autoKey, setAutoKey] = useState(0)
   const [endPostponed, setEndPostponed] = useState(false)
   const postponeEnd = useCallback(() => setEndPostponed(true), [])
 
@@ -94,6 +97,11 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
   const summary = useMemo(() => planSummary(ctx), [ctx])
   const semesterEnd = useMemo(() => pendingSemesterEnd(data, today), [data, today])
   const doneCount = doneCredits(ctx)
+  // Slack re-runs the scheduler many times, so it's computed from a deferred copy: taps stay instant
+  // and the chips catch up a moment later.
+  // Computed in a worker, and only where it's shown (Semestre, Caminho, the course sheet).
+  const slackShown = tab === 'semestre' || tab === 'caminho' || (sheetOpen && sheet?.kind === 'course')
+  const slack = useSlack(ctx, slackShown)
 
   const openCourse = useCallback((code: string, at: number) => {
     setSheet({ kind: 'course', code, semester: at })
@@ -223,6 +231,7 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
               onOpenWarnings={() => go('avisos')}
               onOpenCourse={openCourse}
               onTogglePlanned={togglePlanned}
+              slack={slack}
             />
           )}
           {tab === 'caminho' && (
@@ -232,6 +241,12 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
               current={current}
               onOpenSemester={goToSemester}
               onOpenCourse={openCourse}
+              slack={slack}
+              onOpenAutoPlan={() => {
+                setSheet({ kind: 'autoplan' })
+                setAutoKey((k) => k + 1)
+                setSheetOpen(true)
+              }}
             />
           )}
           {tab === 'feitas' && <DoneScreen ctx={ctx} onSetDone={setDone} />}
@@ -255,8 +270,28 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
             onOpenCourse={openCourse}
             onTogglePlanned={togglePlanned}
             onMove={moveCourse}
+            slack={slack}
+            planComplete={summary.remaining === 0}
             onGoToSemester={goToSemester}
             onGoToDone={() => go('feitas')}
+          />
+        )}
+      </Sheet>
+
+      <Sheet open={sheetOpen && sheet?.kind === 'autoplan'} onClose={closeSheet} label="Plano automático">
+        {sheet?.kind === 'autoplan' && (
+          <AutoPlanSheet
+            key={`${plan.id}-${autoKey}`}
+            ctx={ctx}
+            plans={data.plans}
+            open={sheetOpen && sheet?.kind === 'autoplan'}
+            onChangeSettings={(settings) => dispatch({ type: 'updateSettings', id: plan.id, settings })}
+            onSave={(made) => {
+              dispatch({ type: 'addPlan', plan: { ...made, id: newPlanId() } })
+              setSemester(0)
+              setSheetOpen(false)
+              toast.show(`Plano “${made.name}” criado`)
+            }}
           />
         )}
       </Sheet>

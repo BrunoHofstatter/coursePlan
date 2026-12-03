@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { energia } from '../data/energia'
-import { indexCurriculum } from '../engine/curriculum'
-import type { AppData } from '../engine/model'
+import type { AppData, Plan, PlanSettings } from '../engine/model'
 import {
   applySemesterEnd,
   copyName,
@@ -19,8 +17,9 @@ import { createContext, type PlanContext } from '../engine/rules'
 import type { SemesterId } from '../engine/semesters'
 import { STORAGE_KEY, browserStore, loadData, parseSaved, saveData, type LoadResult } from '../storage/storage'
 
-/** The one curriculum this version of the app knows. */
-export const curriculum = indexCurriculum(energia)
+import { curriculum } from './curriculum'
+
+export { curriculum }
 
 export type Action =
   | { type: 'setDone'; codes: string[]; done: boolean }
@@ -28,6 +27,9 @@ export type Action =
   | { type: 'moveCourse'; code: string; semester: number }
   | { type: 'selectPlan'; id: string }
   | { type: 'createPlan'; id: string; name: string; start: SemesterId }
+  /** A finished plan (e.g. an auto-plan option) becomes a new plan and is opened. */
+  | { type: 'addPlan'; plan: Plan }
+  | { type: 'updateSettings'; id: string; settings: PlanSettings }
   | { type: 'renamePlan'; id: string; name: string }
   | { type: 'duplicatePlan'; id: string; newId: string }
   | { type: 'deletePlan'; id: string }
@@ -52,6 +54,10 @@ export function reducer(data: AppData, action: Action): AppData {
       const plan = createPlan(action.id, action.name, action.start)
       return { ...data, plans: [...data.plans, plan], activePlanId: plan.id }
     }
+    case 'addPlan':
+      return { ...data, plans: [...data.plans, action.plan], activePlanId: action.plan.id }
+    case 'updateSettings':
+      return updatePlan(data, action.id, (p) => ({ ...p, settings: action.settings }))
     case 'renamePlan':
       return updatePlan(data, action.id, (p) => ({ ...p, name: action.name }))
     case 'duplicatePlan': {
@@ -113,7 +119,11 @@ export function useAppState(today: Date): AppState {
       if (e.key !== STORAGE_KEY || e.newValue === null) return
       try {
         const parsed = parseSaved(JSON.parse(e.newValue), curriculum)
-        if (!parsed.ok) return
+        if (!parsed.ok) {
+          // A newer app saved in another tab: stop saving, so this older tab can't overwrite it.
+          if (parsed.newer) setSaveFailed(true)
+          return
+        }
         fromOtherTab.current = true
         dispatch({ type: 'replaceAll', data: parsed.data, today: new Date() })
       } catch {

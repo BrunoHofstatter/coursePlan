@@ -173,11 +173,14 @@ The auto-plan fills the rest of a plan around what the user already chose and su
 
 - Two limits set it: the longest remaining prerequisite chain (for example, from 2027/1: Eq. Diferenciais II → Mat. Aplicada II → Circuitos II → Conv. I → Conv. II → Análise SEP → Planejamento), and remaining credits divided by the cap. Graduation is the later of the two.
 - When more courses are available than the cap allows, courses with the longest chain still ahead of them get priority.
+- **Algorithm (Dec 3, 2026):** a greedy heuristic, as Bruno chose; an exact search can come later if testing shows it's worth it. Ties between equally urgent courses are broken two ways (heavier first, most dependents first) and the shorter result wins. In a sweep of 400 random students (random progress, caps 18–32, both start terms) it reached the lower limit in about 80% of cases and was never more than one semester above it. Some of those cases may be where the limit itself can't be reached, so the real gap is at most that.
 
 **Slack per course**
 
 - For every remaining course: how many semesters it can be delayed without delaying graduation, measured against the plan's current graduation semester and cap.
 - 0 = **crítica**. Shown on course rows and in the course sheet, so manual planning stays on track.
+- **Built (Dec 3, 2026):** when the plan isn't complete, slack is measured against the fastest auto-plan completion of it. It's shown from the semester being looked at (a course seen in an earlier semester has more room). It's measured by re-running the auto-plan with the course held back, so the cap, credit requirements and once-a-year offerings all count.
+- **Auto-plan settings are saved per plan** (cap, per-semester caps, locked semesters, the two toggles), keyed by semester so they survive a semester ending. Slack uses the same settings. A new plan made from an option keeps them.
 
 ## Data still needed
 

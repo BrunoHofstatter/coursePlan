@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { energia } from '../data/energia'
 import { indexCurriculum } from '../engine/curriculum'
 import type { AppData } from '../engine/model'
-import { STORAGE_KEY, exportFile, importFile, loadData, saveData, toSaved, type KeyValueStore } from './storage'
+import { LEGACY_KEYS, STORAGE_KEY, exportFile, importFile, loadData, saveData, toSaved, type KeyValueStore } from './storage'
 
 const index = indexCurriculum(energia)
 const now = new Date('2026-12-03T12:00:00')
@@ -29,7 +29,7 @@ describe('storage', () => {
   it('saves and loads the same data, tagged with schema and curriculum versions', () => {
     const store = memoryStore()
     expect(saveData(store, data, index, now)).toBe(true)
-    expect(JSON.parse(store.items[STORAGE_KEY])).toMatchObject({ schemaVersion: 1, curriculumVersion: 1, degreeId: 'engenharia-de-energia' })
+    expect(JSON.parse(store.items[STORAGE_KEY])).toMatchObject({ schemaVersion: 2, curriculumVersion: 1, degreeId: 'engenharia-de-energia' })
     expect(loadData(store, index, now)).toEqual({ status: 'loaded', data, canSave: true, dropped: [] })
   })
 
@@ -51,10 +51,19 @@ describe('storage', () => {
   })
 
   it('leaves data from a newer app version untouched and turns saving off', () => {
-    const newer = JSON.stringify({ ...toSaved(data, index, now), schemaVersion: 2 })
+    const newer = JSON.stringify({ ...toSaved(data, index, now), schemaVersion: 99 })
     const store = memoryStore({ [STORAGE_KEY]: newer })
     expect(loadData(store, index, now)).toMatchObject({ status: 'newer', canSave: false })
     expect(store.items[STORAGE_KEY]).toBe(newer)
+  })
+
+  it('migrates data from the old key once, leaving the old copy for older open tabs', () => {
+    const v1 = JSON.stringify({ ...toSaved(data, index, now), schemaVersion: 1 })
+    const store = memoryStore({ [LEGACY_KEYS[0]]: v1 })
+    expect(loadData(store, index, now)).toMatchObject({ status: 'loaded', data })
+    saveData(store, data, index, now)
+    expect(store.items[LEGACY_KEYS[0]]).toBe(v1)
+    expect(JSON.parse(store.items[STORAGE_KEY]).schemaVersion).toBe(2)
   })
 
   it('works in memory when the browser blocks storage', () => {
@@ -100,10 +109,32 @@ describe('storage', () => {
     })
   })
 
+  it('migrates version 1 data and keeps valid auto-plan settings', () => {
+    const v1 = { ...toSaved(data, index, now), schemaVersion: 1 }
+    expect(importFile(JSON.stringify(v1), index)).toEqual({ ok: true, data, dropped: [] })
+    const withSettings = {
+      ...toSaved(data, index, now),
+      plans: [
+        {
+          ...data.plans[0],
+          settings: { cap: 24, capOverrides: { '2027/2': 12, '0999/1': 10, '2028/1': 999 }, locked: ['2028/1', 'x'], maximizeOrdenamento: true, effectiveCredits: 'yes' },
+        },
+      ],
+    }
+    const result = importFile(JSON.stringify(withSettings), index)
+    expect(result.ok && result.data.plans[0].settings).toEqual({
+      cap: 24,
+      capOverrides: { '2027/2': 12 },
+      locked: ['2028/1'],
+      maximizeOrdenamento: true,
+      effectiveCredits: false,
+    })
+  })
+
   it('rejects files that are not backups, or from a newer version', () => {
     expect(importFile('{"hello":1}', index)).toMatchObject({ ok: false })
     expect(importFile('not json', index)).toMatchObject({ ok: false })
-    const future = { ...toSaved(data, index, now), schemaVersion: 2 }
+    const future = { ...toSaved(data, index, now), schemaVersion: 99 }
     expect(importFile(JSON.stringify(future), index)).toMatchObject({ ok: false, error: expect.stringContaining('mais nova') })
   })
 })

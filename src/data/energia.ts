@@ -109,7 +109,7 @@ const courses: Course[] = [
   // Etapa 10
   // Estágio and TCC have no official code: `code` is an internal id and is never shown.
   course({ code: 'ESTAGIO', name: 'Estágio Supervisionado - Engenharia de Energia', shortName: 'Estágio', credits: 0, hours: 160, etapa: 10, campus: null, prerequisites: [], minCredits: 160, noOfficialCode: true }),
-  course({ code: 'TCC', name: 'Trabalho de Conclusão de Curso - Engenharia de Energia', shortName: 'TCC', credits: 0, hours: 45, etapa: 10, campus: null, prerequisites: ['EEN99014'], noOfficialCode: true }),
+  course({ code: 'TCC', name: 'Trabalho de Conclusão de Curso - Engenharia de Energia', shortName: 'TCC', credits: 0, hours: 45, etapa: 10, campus: null, prerequisites: ['EEN99014'], mustBeLast: true, noOfficialCode: true }),
   course({ code: 'ENG03055', name: 'Fundamentos de Engenharia de Segurança do Trabalho - ELE', shortName: 'Segurança do Trab.', credits: 2, etapa: 10, prerequisites: [], minCredits: 120 }),
   course({ code: 'MED05011', name: 'Higiene e Segurança do Trabalho - A', shortName: 'Higiene e Seg. Trab.', credits: 2, etapa: 10, prerequisites: [], minCredits: 120 }),
 ]

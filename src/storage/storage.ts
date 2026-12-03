@@ -1,5 +1,5 @@
 import { withAlternatives, type CurriculumIndex } from '../engine/curriculum'
-import type { AppData, Plan } from '../engine/model'
+import { MAX_CAP, MIN_CAP, type AppData, type Plan, type PlanSettings } from '../engine/model'
 import { createPlan, trimPlan } from '../engine/plans'
 import { firstOpenSemester, isSemesterId } from '../engine/semesters'
 
@@ -7,8 +7,19 @@ import { firstOpenSemester, isSemesterId } from '../engine/semesters'
 // Every saved copy carries the schema version and the curriculum it was made with,
 // so future changes can migrate old data instead of breaking it.
 
-export const STORAGE_KEY = 'planejador-semestres'
-export const SCHEMA_VERSION = 1
+/**
+ * Each schema version that older open tabs could clobber gets its own key. A tab still running an
+ * older app keeps writing to the old key and can't overwrite newer data. Older keys are only read,
+ * to migrate once, and are never written or deleted.
+ */
+export const STORAGE_KEY = 'planejador-semestres:v2'
+export const LEGACY_KEYS = ['planejador-semestres']
+/**
+ * Version history:
+ * 1 — done courses and plans.
+ * 2 — plans may carry auto-plan `settings` (optional; a v1 plan just has none).
+ */
+export const SCHEMA_VERSION = 2
 const APP_ID = 'planejador-semestres'
 
 export interface SavedData {
@@ -65,12 +76,34 @@ export type ParseResult =
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string')
+const isCap = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= MIN_CAP && v <= MAX_CAP
 
-/** Brings older saved shapes up to the current schema. There is only version 1 so far. */
+/** Valid auto-plan settings, or undefined (the plan then uses the defaults). Bad entries are dropped. */
+function parseSettings(v: unknown): PlanSettings | undefined {
+  if (!isObject(v) || !isCap(v.cap)) return undefined
+  const capOverrides: Record<string, number> = {}
+  if (isObject(v.capOverrides)) {
+    for (const [semester, cap] of Object.entries(v.capOverrides)) if (isSemesterId(semester) && isCap(cap)) capOverrides[semester] = cap
+  }
+  return {
+    cap: v.cap,
+    capOverrides,
+    locked: Array.isArray(v.locked) ? [...new Set(v.locked.filter(isSemesterId))] : [],
+    maximizeOrdenamento: v.maximizeOrdenamento === true,
+    effectiveCredits: v.effectiveCredits === true,
+  }
+}
+
+/** Brings older saved shapes up to the current schema, one version at a time. */
 type Migrated = { ok: true; raw: Record<string, unknown> } | { ok: false; error: string; newer?: boolean }
 
 function migrate(raw: Record<string, unknown>): Migrated {
-  const version = raw.schemaVersion
+  let version = raw.schemaVersion
+  // 1 → 2: settings were added as an optional field, so the data itself doesn't change.
+  if (version === 1) {
+    raw = { ...raw, schemaVersion: 2 }
+    version = 2
+  }
   if (version === SCHEMA_VERSION) return { ok: true, raw }
   if (typeof version === 'number' && version > SCHEMA_VERSION) {
     return { ok: false, error: 'Este arquivo é de uma versão mais nova do app. Recarregue a página e tente de novo.', newer: true }
@@ -128,7 +161,8 @@ export function parseSaved(input: unknown, index: CurriculumIndex): ParseResult 
     const id = ids.has(p.id) ? newPlanId() : p.id
     ids.add(id)
     const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : `Plano ${plans.length + 1}`
-    plans.push(trimPlan({ id, name, start: p.start, semesters }))
+    const settings = parseSettings(p.settings)
+    plans.push(trimPlan({ id, name, start: p.start, semesters, ...(settings && { settings }) }))
   }
   if (plans.length === 0) return { ok: false, error: 'O arquivo não tem nenhum plano.' }
 
@@ -160,7 +194,25 @@ export function loadData(store: KeyValueStore | null, index: CurriculumIndex, to
   } catch {
     return { status: 'unavailable', data: newAppData(today), canSave: false }
   }
-  if (text === null) return { status: 'new', data: newAppData(today), canSave: true }
+  if (text === null) {
+    // First visit on this version: bring over data from an older key, if any (left in place).
+    for (const key of LEGACY_KEYS) {
+      let legacy: string | null = null
+      try {
+        legacy = store.getItem(key)
+      } catch {
+        // ignore
+      }
+      if (legacy === null) continue
+      try {
+        const parsed = parseSaved(JSON.parse(legacy), index)
+        if (parsed.ok) return { status: 'loaded', data: parsed.data, canSave: true, dropped: parsed.dropped }
+      } catch {
+        // an unreadable old copy stays where it is
+      }
+    }
+    return { status: 'new', data: newAppData(today), canSave: true }
+  }
   try {
     const parsed = parseSaved(JSON.parse(text), index)
     if (parsed.ok) return { status: 'loaded', data: parsed.data, canSave: true, dropped: parsed.dropped }

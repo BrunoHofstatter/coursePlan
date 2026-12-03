@@ -28,8 +28,10 @@ A static website where Engenharia de Energia students at UFRGS mark the courses 
   - `curriculum.ts`: lookups built once from a curriculum (order, dependents, alternatives, credits needed).
   - `rules.ts`: a `PlanContext` (curriculum + done courses + one plan) and every rule on it: prerequisites, credit requirements, offering terms, etapa, warnings, rows for the semester view, plan summary.
   - `plans.ts`: pure operations on plans and app data (plan/unplan, create, duplicate, end of semester).
-- `src/storage/`: localStorage and backup files. Saved data carries `schemaVersion` and `curriculumVersion`; `parseSaved` validates, migrates and cleans anything loaded or imported.
-- `src/ui/`: React. `state.ts` (reducer + persistence), `text.ts` (Portuguese wording for engine results), `components/`, `screens/` (the four tabs), `sheets/` (course, plans, end of semester). `src/App.tsx` wires them together.
+  - `autoplan.ts`: the auto-plan. A greedy scheduler (longest remaining chain first, cap, locked semesters, fixed courses never move), the lower limits, and the option cards (fastest, balanced, +1 semester).
+  - `slack.ts`: slack per course, measured by re-running the scheduler with the course held back.
+- `src/storage/`: localStorage and backup files. Saved data carries `schemaVersion` and `curriculumVersion`; `parseSaved` validates, migrates and cleans anything loaded or imported. Each schema version that an older open tab could overwrite gets its own key (`planejador-semestres:v2`); older keys are only read once to migrate, never written or deleted.
+- `src/ui/`: React. `state.ts` (reducer + persistence), `text.ts` (Portuguese wording for engine results), `curriculum.ts` (the curriculum index, React-free so the worker can use it), `slack.ts` (slack seen from a semester, and its wording), `useSlack.ts` + `slack.worker.ts` (slack computed in a Web Worker so taps never wait; computed directly in tests), `components/`, `screens/` (the four tabs), `sheets/` (course, plans, auto-plan, end of semester). `src/App.tsx` wires them together.
 - UI components never reimplement a rule: they call the engine and format the result.
 - `src/index.css`: design tokens from `docs/ui.md` in Tailwind's `@theme`, then component classes ported from the reference mockup (same class names). Reuse those classes; use Tailwind utilities for one-off layout.
 - Tests: engine and storage tests run in Node; `src/App.test.tsx` runs smoke tests of the main flows in jsdom.

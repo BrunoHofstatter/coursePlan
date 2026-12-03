@@ -181,6 +181,9 @@ A row above the lists: a `mute` hint on the left ("Toque no + para planejar") an
 
 ### Battery (slack)
 
+Slack is shown **from the semester being looked at**: on a course card in 2027/1 it's how many semesters the course could still slip if taken in 2027/1. It appears on planned and available cards (not locked ones), in the course sheet's Folga card, and as the `hot` zap marker on crítica blocks in Caminho. Above 4 it reads "pode adiar 4+ sem.". When the plan isn't complete, the Folga card says slack is measured as if the rest were filled in by the auto-plan.
+
+
 Four cells inside a rounded outline with a small terminal, drawn in `currentColor`. Empty cells are at 15–18% opacity.
 
 - In a chip, the battery is about 12px tall.
@@ -241,6 +244,19 @@ Contents, top to bottom:
   - **Actions:** "Mover para 2028/1" (`cta`, shown only when the engine finds a valid semester) and "Ver disciplina" (outlined).
 - **No warnings:** a `pri-soft` card with a check-circle icon: "Todas as disciplinas planejadas têm os pré-requisitos em dia."
 
+### Auto-plan sheet
+
+Opened from a **"⚡ Plano automático"** `cta` pill under the summary boxes on Caminho, with a `mute` hint beside it ("Completa o plano com as 23 que faltam."). Hidden once everything is done. It's a bottom sheet like the others.
+
+1. **Title and lead:** "Plano automático"; the lead says nothing the student placed will move and that choosing an option creates a new plan.
+2. **"Ajustes · salvos neste plano"** in a `formcard`. Rows (`setrow`) have a bold label, a small `ink2` explanation and the control on the right:
+   - "Créditos por semestre" with a **stepper**: two 44px round outlined buttons (−/+) around the value in 20px Bricolage.
+   - "Maximizar ordenamento" and "Créditos efetivos" with the standard switch.
+   - A `mini` button "Ajustar semestres" expands one row per semester: the label in Bricolage, a "Travar"/"Travado" `mini` toggle (`sun` fill when locked, lock icon, `aria-pressed`) and a stepper for that semester's cap, whose value is `mute` while it just follows the plan's cap.
+3. **"Opções"** (shows "calculando…" in the heading count while the cards catch up with a change). One card per option, as a button: Bricolage title, an "até N cr" chip, "Formatura **2030/1*** · 7 semestres", a one-line description, and a row of **mini bars**: one `pri` bar per semester, height ∝ credits, credits above and "E4" (etapa after it) below. With Maximizar ordenamento on, the fastest card adds a `hot` chip "+1 semestre pelo ordenamento" or a `pri-soft` chip "Ordenamento sem custo".
+4. **Preview** (tapping a card): "← Voltar às opções", the option title, then one small card per semester with credits, "→ etapa N" and the courses as chips. Courses the student had placed have a dashed border; added ones are plain. A name field (default "Plano principal · Mais rápido") and the primary "Salvar como plano novo".
+5. If the settings make the plan impossible, an `empty` card says so and suggests unlocking a semester or raising the cap.
+
 ### Toast
 
 A short confirmation after every plan change, e.g. "Termodinâmica A no plano de 2027/1" or "Física IV no plano de 2027/1 (saiu de 2027/2)". It's a `pri` pill with `on-pri` text, 92px from the bottom, shown for about 1.8 seconds, with `role="status"`.
@@ -264,4 +280,4 @@ A short confirmation after every plan change, e.g. "Termodinâmica A no plano de
 
 - **Light theme:** the Índigo palette (`public/ui-options/opus-5-5-b-indigo.html`) uses the same tokens and is the candidate if a light mode is wanted later. Its token values are in that file's `:root` block.
 - **Desktop sheets:** the course and plans sheets are still bottom sheets on desktop. A centred dialog or a side panel may fit better there.
-- **Not mocked yet:** the plans list, compare plans, the auto-plan screen, the flowchart, the progress screen, the end-of-semester prompt and export/import. Build them from the components above, and ask Bruno before inventing a new pattern.
+- **Not mocked yet:** the plans list, compare plans, the flowchart, the progress screen, the end-of-semester prompt and export/import. Build them from the components above, and ask Bruno before inventing a new pattern.

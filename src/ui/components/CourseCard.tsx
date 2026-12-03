@@ -1,8 +1,10 @@
-import { Check, Lock, MapPin, Plus, TriangleAlert } from 'lucide-react'
+import { Check, Lock, MapPin, Plus, TriangleAlert, Zap } from 'lucide-react'
 import type { Course } from '../../data/types'
 import type { ReactNode } from 'react'
 import type { RowStatus } from '../../engine/rules'
+import { slackShort, type SlackInfo } from '../slack'
 import { campusName } from '../text'
+import { Battery } from './Battery'
 
 interface CourseCardProps {
   course: Course
@@ -13,6 +15,8 @@ interface CourseCardProps {
   elsewhere?: string
   /** Why it's locked or flagged. */
   reason?: string
+  /** Slack if taken in this semester; omitted while unknown. */
+  slack?: SlackInfo | null
   onOpen: () => void
   onToggle: () => void
 }
@@ -33,7 +37,7 @@ const LABEL: Record<RowStatus, ReactNode> = {
 }
 
 /** Course card (docs/ui.md → Course card): body opens the course sheet, round button plans or unplans. */
-export function CourseCard({ course, status, semester, elsewhere, reason, onOpen, onToggle }: CourseCardProps) {
+export function CourseCard({ course, status, semester, elsewhere, reason, slack, onOpen, onToggle }: CourseCardProps) {
   const inPlan = status === 'planned' || status === 'warning'
   const aria =
     status === 'locked'
@@ -55,6 +59,12 @@ export function CourseCard({ course, status, semester, elsewhere, reason, onOpen
             <span className="ch">
               <MapPin aria-hidden strokeWidth={2.4} />
               {campusName(course.campus)}
+            </span>
+          )}
+          {slack && status !== 'locked' && (
+            <span className={`ch ${slack.semesters === 0 ? 'crit' : 'slack'}`}>
+              {slack.semesters === 0 ? <Zap fill="currentColor" strokeWidth={0} aria-hidden /> : <Battery semesters={slack.semesters} />}
+              {slackShort(slack)}
             </span>
           )}
           {elsewhere && <span className="ch elsewhere">está em {elsewhere}</span>}

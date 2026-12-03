@@ -9,7 +9,9 @@ import {
   semesterRows,
   type PlanContext,
 } from '../../engine/rules'
+import type { SlackResult } from '../../engine/slack'
 import { CourseCard } from '../components/CourseCard'
+import { slackAt } from '../slack'
 import { campusSummary, plural, reasonText } from '../text'
 
 interface SemesterScreenProps {
@@ -25,6 +27,8 @@ interface SemesterScreenProps {
   onOpenWarnings: () => void
   onOpenCourse: (code: string, semester: number) => void
   onTogglePlanned: (code: string, semester: number) => void
+  /** Slack for the plan, or null while unknown. */
+  slack: SlackResult | null
 }
 
 function Gauge({ credits }: { credits: number }) {
@@ -94,6 +98,7 @@ export function SemesterScreen(props: SemesterScreenProps) {
       semester={label}
       elsewhere={r.plannedAt !== undefined && r.plannedAt !== i ? semesterAt(ctx, r.plannedAt) : undefined}
       reason={reasonText(ctx, r.check, i)}
+      slack={slackAt(props.slack, r.course.code, i)}
       onOpen={() => props.onOpenCourse(r.course.code, i)}
       onToggle={() => props.onTogglePlanned(r.course.code, i)}
     />

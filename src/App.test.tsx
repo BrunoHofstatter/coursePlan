@@ -148,6 +148,55 @@ describe('App', () => {
     expect(localStorage.getItem(STORAGE_KEY)).toBe(fromOtherTab)
   })
 
+  it('shows slack on course cards: the head of the longest chain is crítica', async () => {
+    const user = userEvent.setup()
+    render(<App today={DEC_3_2026} />)
+    await markEtapas(user, 2)
+    await user.click(nav().getByRole('button', { name: /Semestre/ }))
+    const cardOf = (name: string) =>
+      screen.getByRole('button', { name: `Planejar ${name} em 2026/2` }).closest('.card') as HTMLElement
+    const card = cardOf('Equações Diferenciais II')
+    expect(await within(card).findByText('Crítica')).toBeInTheDocument()
+    const mecanica = cardOf('Mecânica Aplicada I')
+    expect(await within(mecanica).findByText(/pode adiar/)).toBeInTheDocument()
+  })
+
+  it('shows no Folga for a locked course (it can’t be taken where it was opened)', async () => {
+    const user = userEvent.setup()
+    render(<App today={DEC_3_2026} />)
+    await markEtapas(user, 2)
+    await user.click(nav().getByRole('button', { name: /Semestre/ }))
+    await user.click(screen.getByRole('button', { name: 'Mostrar todas' }))
+    const tcc = screen.getByRole('button', { name: /Trabalho de Conclusão de Curso/, pressed: false })
+    await user.click(tcc.closest('.card')!.querySelector('.body') as HTMLElement)
+    const dialog = within(screen.getByRole('dialog', { name: 'Disciplina' }))
+    expect(dialog.getByRole('button', { name: 'Bloqueada em 2026/2' })).toBeDisabled()
+    expect(dialog.queryByRole('heading', { name: 'Folga' })).toBeNull()
+  })
+
+  it('builds an auto-plan from Caminho and saves it as a new plan', async () => {
+    const user = userEvent.setup()
+    render(<App today={DEC_3_2026} />)
+    await markEtapas(user, 2)
+    await user.click(nav().getByRole('button', { name: /Caminho/ }))
+    await user.click(screen.getByRole('button', { name: /Plano automático/ }))
+
+    const sheet = within(screen.getByRole('dialog', { name: 'Plano automático' }))
+    await user.click(sheet.getByRole('button', { name: 'Aumentar créditos por semestre' }))
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).plans[0].settings).toMatchObject({ cap: 29 })
+
+    await user.click((await sheet.findByText('Mais rápido')).closest('button')!)
+    expect(sheet.getByRole('heading', { name: 'Mais rápido' })).toBeInTheDocument()
+    await user.click(sheet.getByRole('button', { name: 'Salvar como plano novo' }))
+
+    expect(screen.getByRole('button', { name: /Plano: Plano principal · Mais rápido\./ })).toBeInTheDocument()
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!)
+    expect(saved.plans).toHaveLength(2)
+    expect(saved.plans[1].semesters.flat()).toContain('TCC')
+    expect(saved.plans[0].semesters).toEqual([]) // the original plan is untouched
+    expect(screen.getByText('Formatura prevista')).toBeInTheDocument()
+  })
+
   it('asks to mark the finished semester as done and drops it from the plans', async () => {
     const user = userEvent.setup()
     render(<App today={DEC_3_2026} />)
