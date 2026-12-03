@@ -30,7 +30,7 @@ describe('storage', () => {
     const store = memoryStore()
     expect(saveData(store, data, index, now)).toBe(true)
     expect(JSON.parse(store.items[STORAGE_KEY])).toMatchObject({ schemaVersion: 1, curriculumVersion: 1, degreeId: 'engenharia-de-energia' })
-    expect(loadData(store, index, now)).toEqual({ status: 'loaded', data, canSave: true })
+    expect(loadData(store, index, now)).toEqual({ status: 'loaded', data, canSave: true, dropped: [] })
   })
 
   it('keeps unreadable saved data under a backup key instead of throwing it away', () => {
@@ -48,6 +48,13 @@ describe('storage', () => {
       },
     }
     expect(loadData(store, index, now)).toMatchObject({ status: 'unreadable', canSave: false })
+  })
+
+  it('leaves data from a newer app version untouched and turns saving off', () => {
+    const newer = JSON.stringify({ ...toSaved(data, index, now), schemaVersion: 2 })
+    const store = memoryStore({ [STORAGE_KEY]: newer })
+    expect(loadData(store, index, now)).toMatchObject({ status: 'newer', canSave: false })
+    expect(store.items[STORAGE_KEY]).toBe(newer)
   })
 
   it('works in memory when the browser blocks storage', () => {

@@ -80,6 +80,8 @@ export interface AppState {
   /** The active plan seen against the done courses. */
   ctx: PlanContext
   loadStatus: LoadResult['status']
+  /** Saved course codes removed on load because the curriculum no longer has them. */
+  droppedOnLoad: string[]
   /** True when changes aren't being saved (storage blocked, full, or protecting unreadable data). */
   notSaving: boolean
 }
@@ -128,6 +130,7 @@ export function useAppState(today: Date): AppState {
     dispatch,
     ctx,
     loadStatus: loaded.status,
+    droppedOnLoad: loaded.dropped ?? [],
     notSaving: saveFailed || !loaded.canSave,
   }
 }

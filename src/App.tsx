@@ -30,12 +30,15 @@ type SheetState = { kind: 'course'; code: string; semester: number } | { kind: '
 
 export default function App({ today: todayProp }: { today?: Date } = {}) {
   const [today, setToday] = useState(() => todayProp ?? new Date())
-  const { data, dispatch, ctx, loadStatus, notSaving } = useAppState(today)
+  const { data, dispatch, ctx, loadStatus, droppedOnLoad, notSaving } = useAppState(today)
   const toast = useToast()
   // The last opened sheet stays mounted while it slides away; `sheetOpen` says whether it's showing.
   const [sheet, setSheet] = useState<SheetState | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
+  // Bumped each time the plans sheet opens, so it starts fresh (no leftover confirmations).
+  const [plansKey, setPlansKey] = useState(0)
   const [endPostponed, setEndPostponed] = useState(false)
+  const postponeEnd = useCallback(() => setEndPostponed(true), [])
 
   // Tabs live in the URL hash so reloads and the back button keep your place.
   const [tab, setTab] = useState<Tab>(() => {
@@ -138,7 +141,10 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
   }
 
   let notice: string | null = null
-  if (loadStatus === 'unreadable')
+  if (loadStatus === 'newer')
+    notice =
+      'Seus dados foram salvos por uma versão mais nova do app. Recarregue a página. Até lá, nada do que você fizer será salvo.'
+  else if (loadStatus === 'unreadable')
     notice =
       'Não deu para ler os dados salvos neste navegador. Para não apagá-los, nada do que você fizer agora será salvo.'
   else if (loadStatus === 'unavailable')
@@ -147,6 +153,8 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
     notice = 'Este navegador não está salvando seus dados. Exporte um backup em “Seus planos” para não perder nada.'
   else if (loadStatus === 'recovered')
     notice = 'Não deu para ler os dados salvos, então o app começou do zero. Uma cópia dos dados antigos ficou guardada neste navegador.'
+  else if (droppedOnLoad.length)
+    notice = `${droppedOnLoad.length} ${plural(droppedOnLoad.length, 'disciplina salva não existe', 'disciplinas salvas não existem')} mais no currículo e ${plural(droppedOnLoad.length, 'foi removida', 'foram removidas')}: ${droppedOnLoad.join(', ')}.`
 
   const endSheetOpen = semesterEnd !== null && !endPostponed && !sheetOpen
   const modalOpen = sheetOpen || endSheetOpen
@@ -160,6 +168,7 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
             className="plan-pill"
             onClick={() => {
               setSheet({ kind: 'plans' })
+              setPlansKey((k) => k + 1)
               setSheetOpen(true)
             }}
             aria-label={`Plano: ${plan.name}. Trocar ou gerenciar planos`}
@@ -232,7 +241,12 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
         ))}
       </nav>
 
-      <Sheet open={sheetOpen && sheet?.kind === 'course'} onClose={closeSheet} label="Disciplina">
+      <Sheet
+        open={sheetOpen && sheet?.kind === 'course'}
+        onClose={closeSheet}
+        label="Disciplina"
+        scrollKey={sheet?.kind === 'course' ? `${sheet.code}@${sheet.semester}` : undefined}
+      >
         {sheet?.kind === 'course' && (
           <CourseSheet
             ctx={ctx}
@@ -250,6 +264,7 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
       <Sheet open={sheetOpen && sheet?.kind === 'plans'} onClose={closeSheet} label="Seus planos">
         {sheet?.kind === 'plans' && (
           <PlansSheet
+            key={plansKey}
             data={data}
             curriculum={curriculum}
             today={today}
@@ -268,6 +283,7 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
             }}
             onImport={(imported) => {
               dispatch({ type: 'replaceAll', data: imported, today })
+              setEndPostponed(false)
               setSemester(0)
               setSheetOpen(false)
               toast.show('Backup importado')
@@ -278,7 +294,7 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
 
       <Sheet
         open={endSheetOpen}
-        onClose={() => setEndPostponed(true)}
+        onClose={postponeEnd}
         label="Semestre terminou"
       >
         {semesterEnd && (
@@ -286,7 +302,7 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
             key={semesterEnd.semester}
             end={semesterEnd}
             curriculum={curriculum}
-            onLater={() => setEndPostponed(true)}
+            onLater={postponeEnd}
             onConfirm={(confirmed) => {
               dispatch({ type: 'closeSemester', semester: semesterEnd.semester, confirmed, today })
               setSemester(0)

@@ -6,6 +6,8 @@ interface SheetProps {
   onClose: () => void
   /** Accessible name of the dialog. */
   label: string
+  /** When this changes while open (e.g. moving to another course), the sheet scrolls back to the top. */
+  scrollKey?: string
   children: ReactNode
 }
 
@@ -18,19 +20,24 @@ const FOCUSABLE =
  * keeps focus inside while open, and returns focus to where it was when it closes.
  * Callers keep rendering the content while `open` is false so it can slide away.
  */
-export function Sheet({ open, onClose, label, children }: SheetProps) {
+export function Sheet({ open, onClose, label, scrollKey, children }: SheetProps) {
   const panel = useRef<HTMLElement>(null)
+  // The latest onClose, so a new function from the parent doesn't re-run the open effect
+  // (which would steal focus and scroll back to the top).
+  const close = useRef(onClose)
+  useEffect(() => {
+    close.current = onClose
+  }, [onClose])
 
   useEffect(() => {
     if (!open) return
     const returnTo = document.activeElement as HTMLElement | null
-    panel.current?.scrollTo?.(0, 0)
     panel.current?.querySelector<HTMLElement>('.sh-close')?.focus()
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
-        onClose()
+        close.current()
         return
       }
       if (e.key !== 'Tab' || !panel.current) return
@@ -38,10 +45,15 @@ export function Sheet({ open, onClose, label, children }: SheetProps) {
       if (!items.length) return
       const first = items[0]
       const lastItem = items[items.length - 1]
-      if (e.shiftKey && document.activeElement === first) {
+      const active = document.activeElement
+      if (!active || !panel.current.contains(active)) {
+        // Focus fell out (e.g. the focused button was removed): bring it back in.
+        e.preventDefault()
+        ;(e.shiftKey ? lastItem : first).focus()
+      } else if (e.shiftKey && active === first) {
         e.preventDefault()
         lastItem.focus()
-      } else if (!e.shiftKey && document.activeElement === lastItem) {
+      } else if (!e.shiftKey && active === lastItem) {
         e.preventDefault()
         first.focus()
       }
@@ -51,7 +63,11 @@ export function Sheet({ open, onClose, label, children }: SheetProps) {
       document.removeEventListener('keydown', onKey)
       returnTo?.focus?.()
     }
-  }, [open, onClose])
+  }, [open])
+
+  useEffect(() => {
+    if (open) panel.current?.scrollTo?.(0, 0)
+  }, [open, scrollKey])
 
   return (
     <div className={`sheet ${open ? 'open' : ''}`} aria-hidden={!open}>

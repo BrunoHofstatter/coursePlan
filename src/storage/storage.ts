@@ -61,19 +61,21 @@ export function toSaved(data: AppData, index: CurriculumIndex, now: Date): Saved
 
 export type ParseResult =
   | { ok: true; data: AppData; /** Course codes that were dropped because the curriculum doesn't know them. */ dropped: string[] }
-  | { ok: false; error: string }
+  | { ok: false; error: string; /** The data came from a newer version of the app: never overwrite it. */ newer?: boolean }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string')
 
 /** Brings older saved shapes up to the current schema. There is only version 1 so far. */
-function migrate(raw: Record<string, unknown>): Record<string, unknown> | string {
+type Migrated = { ok: true; raw: Record<string, unknown> } | { ok: false; error: string; newer?: boolean }
+
+function migrate(raw: Record<string, unknown>): Migrated {
   const version = raw.schemaVersion
-  if (version === SCHEMA_VERSION) return raw
+  if (version === SCHEMA_VERSION) return { ok: true, raw }
   if (typeof version === 'number' && version > SCHEMA_VERSION) {
-    return 'Este arquivo é de uma versão mais nova do app. Recarregue a página e tente de novo.'
+    return { ok: false, error: 'Este arquivo é de uma versão mais nova do app. Recarregue a página e tente de novo.', newer: true }
   }
-  return 'Versão de dados desconhecida.'
+  return { ok: false, error: 'Versão de dados desconhecida.' }
 }
 
 /**
@@ -82,14 +84,19 @@ function migrate(raw: Record<string, unknown>): Record<string, unknown> | string
  */
 export function parseSaved(input: unknown, index: CurriculumIndex): ParseResult {
   if (!isObject(input) || input.app !== APP_ID) return { ok: false, error: 'Esse arquivo não é um backup do Planejador.' }
-  const raw = migrate(input)
-  if (typeof raw === 'string') return { ok: false, error: raw }
+  const migrated = migrate(input)
+  if (!migrated.ok) return { ok: false, error: migrated.error, newer: migrated.newer === true }
+  const raw = migrated.raw
   if (raw.degreeId !== index.curriculum.degreeId) return { ok: false, error: 'Esse backup é de outro curso.' }
   // Course codes are only meaningful for the curriculum version they were saved with. There is only
   // version 1 so far; a newer version means the data came from a newer app and must not be rewritten.
   if (typeof raw.curriculumVersion !== 'number') return { ok: false, error: 'O arquivo está incompleto ou corrompido.' }
   if (raw.curriculumVersion > index.curriculum.version) {
-    return { ok: false, error: 'Este arquivo usa um currículo mais novo que este app. Recarregue a página e tente de novo.' }
+    return {
+      ok: false,
+      error: 'Este arquivo usa um currículo mais novo que este app. Recarregue a página e tente de novo.',
+      newer: true,
+    }
   }
   if (!isStringArray(raw.done) || !Array.isArray(raw.plans)) return { ok: false, error: 'O arquivo está incompleto ou corrompido.' }
 
@@ -135,11 +142,14 @@ export interface LoadResult {
    * recovered: saved data couldn't be read; it was copied to a backup key and the app started fresh.
    * unreadable: saved data couldn't be read and couldn't be copied; saving is off so it isn't overwritten.
    * unavailable: the browser blocks storage; the app works in memory only.
+   * newer: saved by a newer version of the app (an old cached page); left untouched, saving is off.
    */
-  status: 'new' | 'loaded' | 'recovered' | 'unreadable' | 'unavailable'
+  status: 'new' | 'loaded' | 'recovered' | 'unreadable' | 'unavailable' | 'newer'
   data: AppData
   /** False when saving would destroy something or can't work at all. */
   canSave: boolean
+  /** Saved course codes the curriculum no longer knows, removed while loading. */
+  dropped?: string[]
 }
 
 export function loadData(store: KeyValueStore | null, index: CurriculumIndex, today: Date): LoadResult {
@@ -153,7 +163,8 @@ export function loadData(store: KeyValueStore | null, index: CurriculumIndex, to
   if (text === null) return { status: 'new', data: newAppData(today), canSave: true }
   try {
     const parsed = parseSaved(JSON.parse(text), index)
-    if (parsed.ok) return { status: 'loaded', data: parsed.data, canSave: true }
+    if (parsed.ok) return { status: 'loaded', data: parsed.data, canSave: true, dropped: parsed.dropped }
+    if (parsed.newer) return { status: 'newer', data: newAppData(today), canSave: false }
   } catch {
     // fall through to recovery
   }

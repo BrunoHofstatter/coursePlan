@@ -46,7 +46,8 @@ export function CourseSheet(props: CourseSheetProps) {
 
   const requirementRows = course.prerequisites.map((p) => {
     const prereq = getCourse(ctx.index, p)
-    const missing = check.missing.find((m) => m.code === p)
+    // A done course isn't judged against a future semester: its requirements are history.
+    const missing = !done && check.missing.some((m) => m.code === p)
     const pAt = plannedAt(ctx, p)
     let sub: string
     if (isDone(ctx, p)) sub = 'Feita'
@@ -73,21 +74,21 @@ export function CourseSheet(props: CourseSheetProps) {
     )
   })
   if (check.credits) {
-    const ok = check.credits.ok
+    const ok = done || check.credits.ok
     requirementRows.push(
       <div key="credits" className={`req ${ok ? 'ok' : 'no'}`}>
         <span className="ri">{ok ? <Check strokeWidth={3} aria-hidden /> : <X strokeWidth={2.6} aria-hidden />}</span>
         <span className="rn">
           {check.credits.required} créditos obrigatórios antes
           <small>
-            {ok ? '' : 'Falta · '}Você terá {check.credits.have} em {label}
+            {done ? 'Cumprido' : `${ok ? '' : 'Falta · '}Você terá ${check.credits.have} antes de ${label}`}
           </small>
         </span>
       </div>,
     )
   }
   if (course.offeredIn.length === 1) {
-    const ok = check.term.ok
+    const ok = done || check.term.ok
     requirementRows.push(
       <div key="term" className={`req ${ok ? 'ok' : 'no'}`}>
         <span className="ri">{ok ? <Check strokeWidth={3} aria-hidden /> : <X strokeWidth={2.6} aria-hidden />}</span>

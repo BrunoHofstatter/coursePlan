@@ -250,7 +250,7 @@ export function planSummary(ctx: PlanContext): PlanSummary {
     semesterCount,
     averageCredits: semesterCount ? Math.round(total / semesterCount) : 0,
     remaining,
-    graduation: remaining === 0 && semesterCount > 0 ? semesterAt(ctx, semesterCount - 1) : null,
+    graduation: !allDone && remaining === 0 && semesterCount > 0 ? semesterAt(ctx, semesterCount - 1) : null,
     allDone,
     warnings: planWarnings(ctx).length,
   }

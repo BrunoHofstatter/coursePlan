@@ -162,6 +162,12 @@ describe('planSummary', () => {
     expect(s.remaining).toBe(remainingCourses(ctxOf([['MAT01167', 'FIS01182'], ['MAT01168']])).length)
   })
 
+  it('has no graduation semester once everything is already done', () => {
+    const all = energia.courses.map((c) => c.code).filter((c) => c !== 'MED05011')
+    const s = planSummary(ctxOf([['MED05011']], all))
+    expect(s).toMatchObject({ allDone: true, graduation: null })
+  })
+
   it('graduates in the last semester once everything is placed', () => {
     const rest = energia.courses.map((c) => c.code).filter((c) => !DONE.includes(c) && c !== 'MED05011')
     const s = planSummary(ctxOf([rest.slice(0, 20), rest.slice(20)]))

@@ -121,7 +121,7 @@ h2.sec .n{font-family:var(--font-body);font-size:13px;font-weight:600;color:var(
 .campusbar .v1{background:var(--color-on-hero)} .campusbar .c1{background:repeating-linear-gradient(135deg,var(--color-on-hero) 0 2px,rgba(255,255,255,.35) 2px 5px)}
 
 .warnstrip{display:flex;align-items:center;gap:10px;width:100%;text-align:left;margin-top:12px;background:var(--color-sun-soft);border:2px solid var(--color-sun);border-radius:16px;padding:10px 12px;font-weight:600;font-size:14px}
-.warnstrip .ic{width:30px;height:30px;border-radius:50%;background:var(--color-sun);display:grid;place-items:center;flex:0 0 30px}
+.warnstrip .ic{width:30px;height:30px;border-radius:50%;background:var(--color-sun);color:var(--color-on-sun);display:grid;place-items:center;flex:0 0 30px}
 
 /* toggle row */
 .trow{display:flex;align-items:center;justify-content:space-between;margin:18px 2px 0;gap:10px}
@@ -303,7 +303,12 @@ h2.sec .n{font-family:var(--font-body);font-size:13px;font-weight:600;color:var(
 /* ---------- Additions for screens the mockup doesn't cover (plans, backup, semester end) ---------- */
 .notice{display:flex;gap:10px;align-items:flex-start;background:var(--color-sun-soft);color:var(--color-sun-ink);border:2px solid var(--color-sun);border-radius:16px;padding:10px 12px;font-size:14px;font-weight:600;margin-bottom:12px}
 .notice button{margin-left:auto;flex:0 0 auto}
-.plan-pill .nm{max-width:52vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Long plan names truncate; the credits pill never wraps. */
+.plan-pill{min-width:0}
+.plan-pill .dot{flex-shrink:0}
+.plan-pill .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top .cr-pill{white-space:nowrap;flex-shrink:0}
+.top .sp{min-width:0}
 .sh-title{font-family:var(--font-display);font-weight:800;font-size:26px;line-height:1.1;margin-top:6px;padding-right:44px}
 .plist{display:flex;flex-direction:column;gap:10px;margin-top:14px}
 .pcard{background:var(--color-card);border-radius:var(--radius-card);box-shadow:var(--shadow-card);border:2px solid transparent;padding:12px}
@@ -318,7 +323,7 @@ h2.sec .n{font-family:var(--font-body);font-size:13px;font-weight:600;color:var(
 .pstats .k{font-size:10.5px;color:var(--color-mute);font-weight:600}
 .pstats .v{font-weight:700;font-size:15px;margin-top:1px}
 .pacts{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
-.mini{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;color:var(--color-ink2);border:1.5px solid var(--color-line);border-radius:999px;padding:6px 11px;min-height:36px}
+.mini{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;color:var(--color-ink2);border:1.5px solid var(--color-line);border-radius:999px;padding:6px 12px;min-height:44px}
 .mini svg{width:14px;height:14px}
 .mini.danger{color:var(--color-hot);border-color:var(--color-hot)}
 .mini:disabled{opacity:.4;cursor:not-allowed}
