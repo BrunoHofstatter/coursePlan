@@ -2,6 +2,9 @@ import { Check, Lock, Plus, TriangleAlert, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { getCourse, unlocks } from '../../engine/curriculum'
 import { checkCourse, isDone, plannedAt, semesterAt, type PlanContext } from '../../engine/rules'
+import type { SlackResult } from '../../engine/slack'
+import { Battery } from '../components/Battery'
+import { slackAt, slackLong } from '../slack'
 import { campusName, offeringText, reasonText } from '../text'
 
 interface CourseSheetProps {
@@ -12,6 +15,10 @@ interface CourseSheetProps {
   onOpenCourse: (code: string, semester: number) => void
   onTogglePlanned: (code: string, semester: number) => void
   onMove: (code: string, semester: number) => void
+  /** Slack for the plan, or null while unknown. */
+  slack: SlackResult | null
+  /** True when the plan has every mandatory course, so slack is measured against its own last semester. */
+  planComplete: boolean
   onGoToSemester: (semester: number) => void
   onGoToDone: () => void
 }
@@ -27,6 +34,8 @@ export function CourseSheet(props: CourseSheetProps) {
   const done = isDone(ctx, code)
   const check = checkCourse(ctx, code, i)
   const reason = reasonText(ctx, check, i)
+  // Slack where the course is planned, or where the student is looking.
+  const slackInfo = done ? null : slackAt(props.slack, code, at ?? i)
 
   let banner: { cls: string; icon: ReactNode; text: string }
   if (done) banner = { cls: 'done', icon: <Check strokeWidth={3} />, text: 'Feita' }
@@ -176,6 +185,26 @@ export function CourseSheet(props: CourseSheetProps) {
         </span>
         <span>{banner.text}</span>
       </div>
+
+      {slackInfo && (
+        <>
+          <h2 className="sec">Folga</h2>
+          <div className={`slackcard ${slackInfo.semesters === 0 ? 'crit' : ''}`}>
+            <Battery semesters={slackInfo.semesters} big />
+            <p>
+              {slackLong(slackInfo)}
+              <small>
+                {slackInfo.semesters === 0
+                  ? 'Se ela escorregar, a formatura escorrega junto.'
+                  : `Dá para empurrar até ${slackInfo.atLeast ? 'pelo menos ' : ''}${semesterAt(ctx, slackInfo.latest)} sem mudar a data de formatura.`}{' '}
+                {props.planComplete
+                  ? `Formatura do plano: ${semesterAt(ctx, props.slack!.graduation)}.`
+                  : `Conta como se o resto do plano fosse completado automaticamente, com formatura em ${semesterAt(ctx, props.slack!.graduation)}.`}
+              </small>
+            </p>
+          </div>
+        </>
+      )}
 
       <h2 className="sec">
         Pré-requisitos <span className="n">{requirementRows.length && !done ? `para ${label}` : ''}</span>

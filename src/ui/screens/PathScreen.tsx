@@ -1,4 +1,6 @@
-import { GraduationCap } from 'lucide-react'
+import { GraduationCap, Zap } from 'lucide-react'
+import type { SlackResult } from '../../engine/slack'
+import { slackAt } from '../slack'
 import {
   checkCourse,
   coursesIn,
@@ -16,6 +18,9 @@ interface PathScreenProps {
   current: number
   onOpenSemester: (i: number) => void
   onOpenCourse: (code: string, semester: number) => void
+  /** Slack for the plan, or null while unknown. */
+  slack: SlackResult | null
+  onOpenAutoPlan: () => void
 }
 
 const ETAPAS = Array.from({ length: 10 }, (_, k) => k + 1)
@@ -23,7 +28,7 @@ const etapaColor = (etapa: number) => `var(--color-e${Math.min(Math.max(etapa, 1
 const PX_PER_CREDIT = 7
 
 /** Overview, "Caminho" (docs/ui.md → Overview): every semester as a tower of course blocks. */
-export function PathScreen({ ctx, summary, current, onOpenSemester, onOpenCourse }: PathScreenProps) {
+export function PathScreen({ ctx, summary, current, onOpenSemester, onOpenCourse, slack, onOpenAutoPlan }: PathScreenProps) {
   // Show at least one (empty) semester so a new plan isn't a blank screen.
   const count = Math.max(ctx.plan.semesters.length, 1)
   const graduation = summary.graduation
@@ -47,6 +52,20 @@ export function PathScreen({ ctx, summary, current, onOpenSemester, onOpenCourse
           <div className="v">{summary.allDone ? 'concluída' : (graduation ?? 'incompleto')}</div>
         </div>
       </div>
+      {!summary.allDone && (
+        <div className="autoplan-row">
+          <button type="button" className="pill solid" onClick={onOpenAutoPlan}>
+            <span className="pill-ic">
+              <Zap size={15} fill="currentColor" strokeWidth={0} aria-hidden /> Plano automático
+            </span>
+          </button>
+          <span className="legend-mini">
+            {summary.remaining > 0
+              ? `Completa o plano com ${summary.remaining === 1 ? 'a disciplina que falta' : `as ${summary.remaining} que faltam`}.`
+              : 'Sugere outros caminhos a partir deste plano.'}
+          </span>
+        </div>
+      )}
 
       <div className="towers">
         {Array.from({ length: count }, (_, i) => {
@@ -68,6 +87,7 @@ export function PathScreen({ ctx, summary, current, onOpenSemester, onOpenCourse
               <div className="blocks">
                 {coursesIn(ctx, i).map((c) => {
                   const warn = !checkCourse(ctx, c.code, i).ok
+                  const critical = !warn && slackAt(slack, c.code, i)?.semesters === 0
                   return (
                     <button
                       type="button"
@@ -75,13 +95,18 @@ export function PathScreen({ ctx, summary, current, onOpenSemester, onOpenCourse
                       className={`blk ${warn ? 'w' : ''}`}
                       style={{ background: etapaColor(c.etapa), minHeight: Math.max(26, c.credits * PX_PER_CREDIT) }}
                       onClick={() => onOpenCourse(c.code, i)}
-                      aria-label={`${c.name}${warn ? ', com aviso' : ''}`}
+                      aria-label={`${c.name}${warn ? ', com aviso' : ''}${critical ? ', crítica' : ''}`}
                     >
                       <span className="bn">
                         {warn ? '⚠ ' : ''}
                         {c.shortName}
                       </span>
                       <span className="bc">{c.credits}</span>
+                      {critical && (
+                        <span className="k" title="crítica">
+                          <Zap fill="currentColor" strokeWidth={0} aria-hidden />
+                        </span>
+                      )}
                     </button>
                   )
                 })}
@@ -112,8 +137,9 @@ export function PathScreen({ ctx, summary, current, onOpenSemester, onOpenCourse
       </div>
 
       <p className="lead" style={{ fontSize: 13 }}>
-        Altura de cada bloco = créditos. Cor = etapa oficial. Listras = aviso.
-        {/* Crítica markers (zap) come with slack, in the auto-plan phase. */}
+        Altura de cada bloco = créditos. Cor = etapa oficial.{' '}
+        <Zap size={11} fill="var(--color-hot)" strokeWidth={0} aria-hidden style={{ display: 'inline' }} /> = crítica, listras =
+        aviso.
       </p>
       <div className="etlegend" style={{ marginTop: 8 }}>
         {ETAPAS.map((e) => (

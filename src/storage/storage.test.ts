@@ -29,7 +29,7 @@ describe('storage', () => {
   it('saves and loads the same data, tagged with schema and curriculum versions', () => {
     const store = memoryStore()
     expect(saveData(store, data, index, now)).toBe(true)
-    expect(JSON.parse(store.items[STORAGE_KEY])).toMatchObject({ schemaVersion: 1, curriculumVersion: 1, degreeId: 'engenharia-de-energia' })
+    expect(JSON.parse(store.items[STORAGE_KEY])).toMatchObject({ schemaVersion: 2, curriculumVersion: 1, degreeId: 'engenharia-de-energia' })
     expect(loadData(store, index, now)).toEqual({ status: 'loaded', data, canSave: true, dropped: [] })
   })
 
@@ -51,7 +51,7 @@ describe('storage', () => {
   })
 
   it('leaves data from a newer app version untouched and turns saving off', () => {
-    const newer = JSON.stringify({ ...toSaved(data, index, now), schemaVersion: 2 })
+    const newer = JSON.stringify({ ...toSaved(data, index, now), schemaVersion: 99 })
     const store = memoryStore({ [STORAGE_KEY]: newer })
     expect(loadData(store, index, now)).toMatchObject({ status: 'newer', canSave: false })
     expect(store.items[STORAGE_KEY]).toBe(newer)
@@ -100,10 +100,32 @@ describe('storage', () => {
     })
   })
 
+  it('migrates version 1 data and keeps valid auto-plan settings', () => {
+    const v1 = { ...toSaved(data, index, now), schemaVersion: 1 }
+    expect(importFile(JSON.stringify(v1), index)).toEqual({ ok: true, data, dropped: [] })
+    const withSettings = {
+      ...toSaved(data, index, now),
+      plans: [
+        {
+          ...data.plans[0],
+          settings: { cap: 24, capOverrides: { '2027/2': 12, '0999/1': 10, '2028/1': 999 }, locked: ['2028/1', 'x'], maximizeOrdenamento: true, effectiveCredits: 'yes' },
+        },
+      ],
+    }
+    const result = importFile(JSON.stringify(withSettings), index)
+    expect(result.ok && result.data.plans[0].settings).toEqual({
+      cap: 24,
+      capOverrides: { '2027/2': 12 },
+      locked: ['2028/1'],
+      maximizeOrdenamento: true,
+      effectiveCredits: false,
+    })
+  })
+
   it('rejects files that are not backups, or from a newer version', () => {
     expect(importFile('{"hello":1}', index)).toMatchObject({ ok: false })
     expect(importFile('not json', index)).toMatchObject({ ok: false })
-    const future = { ...toSaved(data, index, now), schemaVersion: 2 }
+    const future = { ...toSaved(data, index, now), schemaVersion: 99 }
     expect(importFile(JSON.stringify(future), index)).toMatchObject({ ok: false, error: expect.stringContaining('mais nova') })
   })
 })

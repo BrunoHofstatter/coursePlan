@@ -1,9 +1,9 @@
 import type { Course, Term } from '../data/types'
 import { getCourse, type CurriculumIndex } from './curriculum'
-import type { Plan } from './model'
+import { DEFAULT_PLAN_SETTINGS, type Plan } from './model'
 import { trimPlan } from './plans'
 import { checkCourse, createContext, hasAnywhere } from './rules'
-import { addSemesters, termOf } from './semesters'
+import { addSemesters, semesterDiff, termOf } from './semesters'
 
 // The auto-plan: fills a plan around the courses the student placed by hand.
 //
@@ -13,7 +13,7 @@ import { addSemesters, termOf } from './semesters'
 // path never waits. With no cap this is exactly as-soon-as-possible scheduling, which is optimal; with
 // a cap it's a heuristic, checked in tests against the two lower limits from the design doc.
 
-export const DEFAULT_CAP = 28
+export const DEFAULT_CAP = DEFAULT_PLAN_SETTINGS.cap
 /** Semesters the scheduler will try before giving up. */
 const HORIZON = 30
 
@@ -28,6 +28,23 @@ export interface AutoPlanSettings {
   maximizeOrdenamento?: boolean
   /** Count courses at their class credits (Projetos Integradores as 2) for the cap only. */
   effectiveCredits?: boolean
+}
+
+/** The plan's saved settings (or the defaults) as scheduler settings, with semesters as indexes. */
+export function settingsForPlan(plan: Plan): AutoPlanSettings {
+  const saved = plan.settings ?? DEFAULT_PLAN_SETTINGS
+  const capOverrides: Record<number, number> = {}
+  for (const [semester, cap] of Object.entries(saved.capOverrides)) {
+    const i = semesterDiff(plan.start, semester)
+    if (i >= 0) capOverrides[i] = cap
+  }
+  return {
+    cap: saved.cap,
+    capOverrides,
+    locked: saved.locked.map((s) => semesterDiff(plan.start, s)).filter((i) => i >= 0),
+    maximizeOrdenamento: saved.maximizeOrdenamento,
+    effectiveCredits: saved.effectiveCredits,
+  }
 }
 
 export interface ScheduleOptions {
@@ -256,7 +273,14 @@ function lightestWithin(
   settings: AutoPlanSettings,
   target: number,
 ): Schedule | null {
-  for (let limit = 1; limit <= settings.cap; limit++) {
+  // No uniform limit below the average load can finish in time, so start there.
+  let total = 0
+  for (const c of coursesToPlace(index, done, plan)) total += capCredits(c, settings.effectiveCredits)
+  for (const codes of plan.semesters) for (const code of codes) {
+    if (!done.has(code)) total += capCredits(getCourse(index, code), settings.effectiveCredits)
+  }
+  const from = Math.max(1, Math.floor(total / (target + 1)))
+  for (let limit = from; limit <= settings.cap; limit++) {
     const s = bestSchedule(index, done, plan, settings, { capLimit: limit })
     if (s.complete && s.semesters.length - 1 <= target) return s
   }

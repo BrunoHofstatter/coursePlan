@@ -1,5 +1,5 @@
 import { withAlternatives, type CurriculumIndex } from '../engine/curriculum'
-import type { AppData, Plan } from '../engine/model'
+import { MAX_CAP, MIN_CAP, type AppData, type Plan, type PlanSettings } from '../engine/model'
 import { createPlan, trimPlan } from '../engine/plans'
 import { firstOpenSemester, isSemesterId } from '../engine/semesters'
 
@@ -8,7 +8,12 @@ import { firstOpenSemester, isSemesterId } from '../engine/semesters'
 // so future changes can migrate old data instead of breaking it.
 
 export const STORAGE_KEY = 'planejador-semestres'
-export const SCHEMA_VERSION = 1
+/**
+ * Version history:
+ * 1 — done courses and plans.
+ * 2 — plans may carry auto-plan `settings` (optional; a v1 plan just has none).
+ */
+export const SCHEMA_VERSION = 2
 const APP_ID = 'planejador-semestres'
 
 export interface SavedData {
@@ -65,12 +70,34 @@ export type ParseResult =
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string')
+const isCap = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= MIN_CAP && v <= MAX_CAP
 
-/** Brings older saved shapes up to the current schema. There is only version 1 so far. */
+/** Valid auto-plan settings, or undefined (the plan then uses the defaults). Bad entries are dropped. */
+function parseSettings(v: unknown): PlanSettings | undefined {
+  if (!isObject(v) || !isCap(v.cap)) return undefined
+  const capOverrides: Record<string, number> = {}
+  if (isObject(v.capOverrides)) {
+    for (const [semester, cap] of Object.entries(v.capOverrides)) if (isSemesterId(semester) && isCap(cap)) capOverrides[semester] = cap
+  }
+  return {
+    cap: v.cap,
+    capOverrides,
+    locked: Array.isArray(v.locked) ? [...new Set(v.locked.filter(isSemesterId))] : [],
+    maximizeOrdenamento: v.maximizeOrdenamento === true,
+    effectiveCredits: v.effectiveCredits === true,
+  }
+}
+
+/** Brings older saved shapes up to the current schema, one version at a time. */
 type Migrated = { ok: true; raw: Record<string, unknown> } | { ok: false; error: string; newer?: boolean }
 
 function migrate(raw: Record<string, unknown>): Migrated {
-  const version = raw.schemaVersion
+  let version = raw.schemaVersion
+  // 1 → 2: settings were added as an optional field, so the data itself doesn't change.
+  if (version === 1) {
+    raw = { ...raw, schemaVersion: 2 }
+    version = 2
+  }
   if (version === SCHEMA_VERSION) return { ok: true, raw }
   if (typeof version === 'number' && version > SCHEMA_VERSION) {
     return { ok: false, error: 'Este arquivo é de uma versão mais nova do app. Recarregue a página e tente de novo.', newer: true }
@@ -128,7 +155,8 @@ export function parseSaved(input: unknown, index: CurriculumIndex): ParseResult 
     const id = ids.has(p.id) ? newPlanId() : p.id
     ids.add(id)
     const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : `Plano ${plans.length + 1}`
-    plans.push(trimPlan({ id, name, start: p.start, semesters }))
+    const settings = parseSettings(p.settings)
+    plans.push(trimPlan({ id, name, start: p.start, semesters, ...(settings && { settings }) }))
   }
   if (plans.length === 0) return { ok: false, error: 'O arquivo não tem nenhum plano.' }
 

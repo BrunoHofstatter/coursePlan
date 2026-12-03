@@ -14,6 +14,7 @@ import {
   skipEmptyPastSemesters,
   togglePlanned,
   trimPlan,
+  uniqueName,
   visibleSemesterCount,
 } from './plans'
 
@@ -45,6 +46,8 @@ describe('plan operations', () => {
     const plans = [plan('a', '2027/1', [], 'Plano principal'), plan('b', '2027/1', [], 'Plano 2')]
     expect(nextPlanName(plans)).toBe('Plano 3')
     expect(copyName(plans, 'Plano principal')).toBe('Plano principal (cópia)')
+    expect(uniqueName(plans, 'Plano 2')).toBe('Plano 2 2')
+    expect(uniqueName(plans, 'Rápido')).toBe('Rápido')
   })
 })
 

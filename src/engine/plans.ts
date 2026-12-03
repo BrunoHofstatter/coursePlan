@@ -59,6 +59,13 @@ export function nextPlanName(plans: Plan[], base = 'Plano'): string {
   for (let n = plans.length + 1; ; n++) if (!names.has(`${base} ${n}`)) return `${base} ${n}`
 }
 
+/** `base`, or `base 2`, `base 3`… whichever no existing plan uses. */
+export function uniqueName(plans: Plan[], base: string): string {
+  const names = new Set(plans.map((p) => p.name))
+  if (!names.has(base)) return base
+  for (let n = 2; ; n++) if (!names.has(`${base} ${n}`)) return `${base} ${n}`
+}
+
 /** A copy name like "Plano principal (cópia)" that no existing plan uses. */
 export function copyName(plans: Plan[], name: string): string {
   const names = new Set(plans.map((p) => p.name))

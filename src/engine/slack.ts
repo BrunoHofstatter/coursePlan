@@ -1,5 +1,5 @@
 import type { CurriculumIndex } from './curriculum'
-import { bestSchedule, type AutoPlanSettings } from './autoplan'
+import { bestSchedule, schedule, TIE_BREAKS, type AutoPlanSettings } from './autoplan'
 import type { Plan } from './model'
 import { createContext, remainingCourses } from './rules'
 
@@ -7,8 +7,13 @@ import { createContext, remainingCourses } from './rules'
 export const MAX_SLACK = 4
 
 export interface SlackResult {
-  /** Semesters each remaining course can slip without delaying graduation. 0 = crítica. */
+  /** Semesters each remaining course can slip from where it is without delaying graduation. 0 = crítica. */
   slack: Map<string, number>
+  /**
+   * The latest semester index each course can be in without delaying graduation (its position plus
+   * its slack). When slack is MAX_SLACK this is a floor: the real latest may be later.
+   */
+  latest: Map<string, number>
   /** The graduation slack is measured against (plan's last semester, or the fastest completion). */
   graduation: number
 }
@@ -52,6 +57,7 @@ export function courseSlack(
   const graduation = semesters.length - 1
 
   const slack = new Map<string, number>()
+  const latest = new Map<string, number>()
   semesters.forEach((codes, at) => {
     for (const code of codes) {
       if (doneSet.has(code)) continue
@@ -59,14 +65,19 @@ export function courseSlack(
       freed.add(code)
       // The student's courses stay where they are, except this one and what depends on it.
       const base: Plan = { ...plan, semesters: plan.semesters.map((s) => s.filter((c) => !freed.has(c))) }
+      // Can the plan still graduate on time with the course held back to semester `from`?
+      // Stops at the first tie-break order that fits (same answer as bestSchedule, about half the work).
+      const fits = (from: number) =>
+        TIE_BREAKS.some((tieBreak) => {
+          const s = schedule(index, doneSet, base, settings, { notBefore: new Map([[code, from]]), tieBreak })
+          return s.complete && s.semesters.length - 1 <= graduation
+        })
       let k = 0
-      while (k < MAX_SLACK) {
-        const delayed = bestSchedule(index, doneSet, base, settings, { notBefore: new Map([[code, at + k + 1]]) })
-        if (!delayed.complete || delayed.semesters.length - 1 > graduation) break
-        k++
-      }
+      // A course in the last semester can't slip at all.
+      while (at + k < graduation && k < MAX_SLACK && fits(at + k + 1)) k++
       slack.set(code, k)
+      latest.set(code, at + k)
     }
   })
-  return { slack, graduation }
+  return { slack, latest, graduation }
 }

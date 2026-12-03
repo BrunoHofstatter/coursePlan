@@ -179,6 +179,8 @@ The auto-plan fills the rest of a plan around what the user already chose and su
 
 - For every remaining course: how many semesters it can be delayed without delaying graduation, measured against the plan's current graduation semester and cap.
 - 0 = **crítica**. Shown on course rows and in the course sheet, so manual planning stays on track.
+- **Built (Dec 3, 2026):** when the plan isn't complete, slack is measured against the fastest auto-plan completion of it. It's shown from the semester being looked at (a course seen in an earlier semester has more room). It's measured by re-running the auto-plan with the course held back, so the cap, credit requirements and once-a-year offerings all count.
+- **Auto-plan settings are saved per plan** (cap, per-semester caps, locked semesters, the two toggles), keyed by semester so they survive a semester ending. Slack uses the same settings. A new plan made from an option keeps them.
 
 ## Data still needed
 
