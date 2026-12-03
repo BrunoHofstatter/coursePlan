@@ -40,7 +40,7 @@ Done courses are set once and shared by every plan. Each plan is a separate, edi
 
 - A user can have several plans. They can create, rename, duplicate and delete them.
 - Every plan starts at a semester the user chooses, labelled with real dates (2027/1, 2027/2, …).
-- **Plans grow automatically.** There's always one empty semester after the last one with courses. Planning something there creates the next empty one, and empty semesters at the end disappear on their own. There's no "add semester" button.
+- **Plans grow automatically.** There's always one empty semester after the last one with courses. Planning something there creates the next empty one, and empty semesters at the end disappear on their own. There's no "add semester" button. The semester view can also step up to 4 empty semesters past the last one, so a student can leave a gap (exchange, a semester off) or reach a once-a-year course's next offering.
 - A first visit creates one empty plan, "Plano principal", starting at the first open semester, and opens on the done-courses screen.
 - **Start-semester options drop past semesters automatically.** From August 1, that year's /1 is no longer offered. From January 1, the previous year's /2 is no longer offered. On 2 Dec 2026 the first option is 2026/2, and from 1 Jan 2027 it's 2027/1.
 - **When a semester ends,** the app asks: "2026/2 terminou — marcar essas disciplinas como feitas?" Confirmed courses become done, and that semester is removed from the plans. The user unchecks any course they failed, and the plan warnings take over from there.
