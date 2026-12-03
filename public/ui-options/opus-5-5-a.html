@@ -1,0 +1,594 @@
+<!doctype html>
+<!--
+  Opção: "Prancheta" (opus-5-5-a)
+  Ideia: the planner as an engineering drawing sheet. Graph-paper background, a "carimbo" title block for each semester,
+  dense hairline rows and a monospace data line (code · credits · etapa · campus · slack). Status is carried by glyph
+  shapes (■ planejada, □ disponível, ⧄ bloqueada, ▲ aviso, ! crítica) and words, so colour is only a second channel.
+  Dark mode turns the paper into a blueprint.
+  Trade-off: very information-dense and scannable for students who think in tables, but it reads as technical and a bit
+  cold, and the small mono text asks more of first-time users than a card layout would.
+-->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Prancheta — opção A</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#f2efe4; --grid:rgba(31,58,110,.075); --surface:#faf8f1; --ink:#15213b; --ink2:#46536f; --mute:#858c9c;
+  --line:#c8c3b4; --line2:#e0dccf; --acc:#1e4fd6; --red:#c2321d; --hatch:rgba(21,33,59,.09); --on-ink:#faf8f1;
+  --mono:'IBM Plex Mono',ui-monospace,monospace; --sans:'IBM Plex Sans Condensed',system-ui,sans-serif;
+}
+:root[data-theme=dark]{
+  --paper:#0c2346; --grid:rgba(150,195,255,.085); --surface:#0f2a52; --ink:#eaf2ff; --ink2:#b3c6e6; --mute:#7d95bd;
+  --line:#3a5f97; --line2:#1f4171; --acc:#8ab8ff; --red:#ff8a73; --hatch:rgba(190,215,255,.09); --on-ink:#0c2346;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{font-family:var(--sans);color:var(--ink);background-color:var(--paper);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:16px 16px;min-height:100vh;font-size:15px;line-height:1.3}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.mono{font-family:var(--mono)}
+.app{max-width:480px;margin:0 auto;min-height:100vh;position:relative;padding-bottom:84px}
+@media (min-width:600px){.app{border-left:1px solid var(--line);border-right:1px solid var(--line);background:color-mix(in srgb,var(--paper) 60%,transparent)}}
+
+/* top bar */
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:10px 16px;background:var(--paper);border-bottom:1.5px solid var(--ink)}
+.top .plan{display:flex;flex-direction:column;flex:1;min-width:0}
+.top .lbl{font:500 10px/1 var(--mono);letter-spacing:.12em;color:var(--mute);text-transform:uppercase}
+.top .name{font-weight:700;font-size:17px;display:flex;align-items:center;gap:6px}
+.top .name::after{content:'▾';font-size:11px;color:var(--mute)}
+.chip{font:500 12px/1 var(--mono);border:1px solid var(--ink);padding:6px 8px;white-space:nowrap}
+.iconbtn{width:36px;height:36px;display:grid;place-items:center;border:1px solid var(--line)}
+
+/* bottom tabs */
+.tabs{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(480px,100%);display:grid;grid-template-columns:repeat(4,1fr);
+  background:var(--paper);border-top:1.5px solid var(--ink);padding-bottom:env(safe-area-inset-bottom);z-index:6}
+.tabs button{padding:10px 0 12px;display:flex;flex-direction:column;align-items:center;gap:4px;font:500 10.5px/1 var(--mono);letter-spacing:.08em;color:var(--mute);position:relative;border-top:3px solid transparent;margin-top:-1.5px}
+.tabs button .g{font-size:17px;line-height:1;font-family:var(--mono)}
+.tabs button[aria-current=page]{color:var(--ink);border-top-color:var(--ink);font-weight:600}
+.badge{position:absolute;top:6px;left:calc(50% + 8px);background:var(--red);color:#fff;font:600 10px/1 var(--mono);padding:3px 4px;min-width:16px}
+
+main{padding:14px 16px 0}
+.sec-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin:18px 0 6px;font:600 11px/1.2 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink2)}
+.note{font-size:13px;color:var(--ink2)}
+.foot{font:400 11.5px/1.4 var(--mono);color:var(--mute);padding:12px 0 8px}
+
+/* title block (carimbo) */
+.tb{border:1.5px solid var(--ink);background:var(--surface)}
+.tb-row{display:grid;grid-template-columns:52px 1fr 52px;border-bottom:1px solid var(--ink)}
+.tb-nav{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:500 10px/1 var(--mono);color:var(--ink2);min-height:64px}
+.tb-nav .ar{font-size:20px;color:var(--ink)}
+.tb-nav:disabled{opacity:.35;cursor:default}
+.tb-nav:first-child{border-right:1px solid var(--line)} .tb-nav:last-child{border-left:1px solid var(--line)}
+.tb-title{text-align:center;padding:8px 4px}
+.tb-title .lbl{font:500 10px/1 var(--mono);letter-spacing:.16em;color:var(--mute)}
+.tb-title .sem{font:600 34px/1.05 var(--mono);letter-spacing:-.02em;margin-top:4px}
+.tb-cells{display:grid;grid-template-columns:.8fr 1.1fr 1.3fr}
+.tb-cell{padding:8px 10px;border-right:1px solid var(--line)} .tb-cell:last-child{border-right:0}
+.tb-cell .lbl{font:500 9.5px/1 var(--mono);letter-spacing:.12em;color:var(--mute);text-transform:uppercase}
+.tb-cell .v{font-weight:700;font-size:18px;margin-top:5px;line-height:1.1}
+.tb-cell .s{font:400 11px/1.3 var(--mono);color:var(--ink2);margin-top:2px}
+.split{display:flex;height:5px;margin-top:6px;border:1px solid var(--ink)}
+.split i{display:block;height:100%} .split .v1{background:var(--ink)} .split .c1{background:repeating-linear-gradient(135deg,var(--ink) 0 1px,transparent 1px 4px)}
+.dots{display:flex;gap:4px;justify-content:center;padding:6px 0 0}
+.dots i{width:14px;height:3px;background:var(--line)} .dots i.on{background:var(--ink)}
+
+.alert{display:flex;gap:10px;align-items:center;margin-top:10px;padding:9px 10px;border:1.5px dashed var(--red);color:var(--red);font:500 12.5px/1.3 var(--mono);width:100%;text-align:left;background:var(--surface)}
+.alert b{font-size:15px}
+
+/* toggle */
+.toggle{display:flex;align-items:center;gap:8px;font:500 11px/1 var(--mono);letter-spacing:.06em;color:var(--ink);text-transform:uppercase}
+.sw{width:40px;height:22px;border:1.5px solid var(--ink);position:relative;display:inline-block;background:var(--surface)}
+.sw::after{content:'';position:absolute;top:2px;left:2px;width:15px;height:15px;background:var(--ink);transition:left .15s}
+.toggle[aria-pressed=true] .sw::after{left:20px}
+.toggle .st{min-width:22px;text-align:left;color:var(--ink2)}
+
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font:400 11px/1.3 var(--mono);color:var(--ink2);padding:6px 0 4px;border-top:1px solid var(--line2)}
+
+/* course rows */
+.list{border-top:1.5px solid var(--ink)}
+.row{display:flex;align-items:stretch;border-bottom:1px solid var(--line);background:var(--surface);position:relative}
+.box{flex:0 0 48px;display:grid;place-items:center}
+.box:disabled{cursor:not-allowed}
+.sq{width:20px;height:20px;border:1.5px solid var(--ink);display:grid;place-items:center;position:relative}
+.sq svg{width:14px;height:14px}
+.row.planned,.row.warn{box-shadow:inset 3px 0 0 var(--ink)}
+.row.planned .sq,.row.warn .sq,.drow.done .sq{background:var(--ink);color:var(--on-ink)}
+.row.locked{background:repeating-linear-gradient(135deg,var(--hatch) 0 1px,transparent 1px 7px),var(--surface)}
+.row.locked .sq{border-style:solid;border-color:var(--mute);background:linear-gradient(to top right,transparent calc(50% - .8px),var(--mute) calc(50% - .8px),var(--mute) calc(50% + .8px),transparent calc(50% + .8px))}
+.row.locked .nm{color:var(--ink2);font-weight:500}
+.row.locked .meta{color:var(--mute)}
+.row.warn{outline:1.5px dashed var(--red);outline-offset:-1.5px}
+.rb{flex:1;min-width:0;padding:10px 12px 10px 0;text-align:left;display:block}
+.nm{font-weight:600;font-size:15.5px;line-height:1.2}
+.meta{display:flex;flex-wrap:wrap;gap:3px 0;margin-top:4px;font:400 11.5px/1.35 var(--mono);color:var(--ink2)}
+.meta > span:not(:last-child)::after{content:'·';margin:0 6px;color:var(--mute)}
+.crit{color:var(--red);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.crit::before{content:'!';display:inline-block;width:13px;height:13px;line-height:13px;text-align:center;background:var(--red);color:#fff;margin-right:4px;font-size:10px}
+.tag{border:1px solid currentColor;padding:0 4px;margin-left:2px}
+.why{margin-top:5px;font:400 12px/1.35 var(--mono);color:var(--ink2)}
+.why::before{content:'⧄ ';color:var(--mute)}
+.why.w{color:var(--red);font-weight:500}
+.why.w::before{content:'▲ AVISO · '}
+.hint{font:400 11.5px/1.4 var(--mono);color:var(--mute);padding:10px 0}
+
+/* overview */
+.ov-sum{display:grid;grid-template-columns:repeat(3,1fr);border:1.5px solid var(--ink);background:var(--surface)}
+.ov-sum>div{padding:8px 10px;border-right:1px solid var(--line)} .ov-sum>div:last-child{border-right:0}
+.ov-sum .lbl{font:500 9.5px/1 var(--mono);letter-spacing:.12em;color:var(--mute);text-transform:uppercase}
+.ov-sum .v{font:600 18px/1.1 var(--mono);margin-top:5px}
+.cols{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;margin:12px -16px 0;padding:0 16px 14px;scroll-padding:0 16px}
+.col{flex:0 0 172px;scroll-snap-align:start;border:1.5px solid var(--ink);background:var(--surface);display:flex;flex-direction:column}
+.col-h{padding:8px 10px;border-bottom:1.5px solid var(--ink);text-align:left;width:100%}
+.col-h .sem{font:600 20px/1 var(--mono)}
+.col-h .s{font:400 11px/1.3 var(--mono);color:var(--ink2);margin-top:4px;display:flex;justify-content:space-between}
+.col-h.cur{background:var(--ink);color:var(--on-ink)} .col-h.cur .s{color:var(--on-ink);opacity:.8}
+.col ul{list-style:none;flex:1}
+.col li button{display:flex;gap:6px;width:100%;text-align:left;padding:6px 10px;border-bottom:1px solid var(--line2);font-size:13px;line-height:1.2;align-items:baseline}
+.col li .n{flex:1} .col li .c{font:400 11px/1 var(--mono);color:var(--ink2)}
+.col li .g{font:600 11px/1 var(--mono);width:10px;flex:0 0 10px}
+.col li.w button{color:var(--red);font-weight:600}
+.col li.k .g{color:var(--red)}
+.ruler{height:8px;margin:8px 10px;border:1px solid var(--ink);position:relative;background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 10%)}
+.ruler i{position:absolute;inset:0 auto 0 0;background:var(--ink)}
+.col-f{padding:0 10px 8px;font:500 11px/1.3 var(--mono);color:var(--ink2)}
+.col-f b{color:var(--ink)}
+.col.grad{border-style:double;border-width:4px;justify-content:center;padding:14px 12px;gap:10px}
+.grad .stamp{border:1.5px solid var(--ink);padding:10px;text-align:center;transform:rotate(-2deg)}
+.grad .stamp .lbl{font:500 10px/1 var(--mono);letter-spacing:.16em;color:var(--mute)}
+.grad .stamp .sem{font:600 28px/1.1 var(--mono);margin-top:6px}
+.grad p{font:400 11.5px/1.45 var(--mono);color:var(--ink2)}
+
+/* done setup */
+.meter{border:1.5px solid var(--ink);background:var(--surface);padding:10px 12px 22px}
+.meter .big{font:600 34px/1 var(--mono)} .meter .big small{font-size:14px;color:var(--ink2);font-weight:400}
+.meter .lbl{font:500 9.5px/1 var(--mono);letter-spacing:.12em;color:var(--mute);text-transform:uppercase;margin-bottom:6px}
+.mbar{position:relative;height:12px;border:1.5px solid var(--ink);margin-top:12px}
+.mbar i{position:absolute;inset:0 auto 0 0;background:var(--ink)}
+.mbar .tick{position:absolute;top:-5px;bottom:-5px;width:1.5px;background:var(--red)}
+.mbar .tick span{position:absolute;top:19px;left:50%;transform:translateX(-50%);font:500 9.5px/1 var(--mono);color:var(--red)}
+.eh{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:18px;padding:8px 0;border-bottom:1.5px solid var(--ink)}
+.eh .t{font:600 13px/1.1 var(--mono);letter-spacing:.08em}
+.eh .t small{display:block;font-weight:400;color:var(--ink2);letter-spacing:0;margin-top:3px;font-size:11px}
+.btn{font:500 11.5px/1 var(--mono);border:1.5px solid var(--ink);padding:9px 10px;background:var(--surface);text-transform:lowercase}
+.btn.pri{background:var(--ink);color:var(--on-ink)}
+.btn:disabled{opacity:.4;cursor:default}
+.drow{display:flex;align-items:center;width:100%;text-align:left;border-bottom:1px solid var(--line);background:var(--surface);min-height:48px}
+.drow .sq{margin:0 14px}
+.drow .dn{flex:1;font-size:14.5px;padding:8px 0}
+.drow .dc{font:400 11px/1 var(--mono);color:var(--ink2);padding-right:12px;text-align:right;white-space:nowrap}
+.drow.done .dn::after{content:' · feita';font:500 10.5px var(--mono);color:var(--ink2)}
+
+/* warnings */
+.wcard{border:1.5px solid var(--red);background:var(--surface);margin-top:12px}
+.wcard .wh{display:flex;gap:10px;align-items:center;padding:8px 10px;border-bottom:1px dashed var(--red);font:600 11px/1 var(--mono);color:var(--red);letter-spacing:.1em}
+.wcard .wb{padding:10px}
+.wcard .nm{font-size:17px}
+.wcard .why{font-size:12.5px}
+.wcard .acts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.wexp{margin-top:10px;font:400 12px/1.5 var(--mono);color:var(--ink2);border-left:3px solid var(--line);padding-left:10px}
+
+/* sheet (full screen ficha) */
+.sheet{position:fixed;inset:0;z-index:20;pointer-events:none}
+.sheet .panel{position:absolute;top:0;bottom:0;right:0;width:min(480px,100%);background:var(--paper);background-image:inherit;
+  transform:translateX(100%);transition:transform .22s ease;overflow-y:auto;border-left:1.5px solid var(--ink);pointer-events:auto}
+.sheet.open{pointer-events:auto} .sheet.open .panel{transform:none}
+.sheet .scrim{position:absolute;inset:0;background:rgba(10,20,40,.35);opacity:0;transition:opacity .2s}
+.sheet.open .scrim{opacity:1}
+.sh-top{position:sticky;top:0;display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--paper);border-bottom:1.5px solid var(--ink);z-index:1}
+.sh-top .lbl{font:500 10px/1 var(--mono);letter-spacing:.16em;color:var(--mute);flex:1}
+.sh-body{padding:14px 16px 32px}
+.sh-name{font-weight:700;font-size:24px;line-height:1.15;margin-top:4px}
+.sh-code{font:500 12px/1 var(--mono);color:var(--ink2)}
+.grid4{display:grid;grid-template-columns:1fr 1fr;border:1.5px solid var(--ink);margin-top:14px;background:var(--surface)}
+.grid4>div{padding:8px 10px;border-bottom:1px solid var(--line);border-right:1px solid var(--line)}
+.grid4>div:nth-child(2n){border-right:0} .grid4>div:nth-last-child(-n+2){border-bottom:0}
+.grid4 .lbl{font:500 9.5px/1 var(--mono);letter-spacing:.12em;color:var(--mute);text-transform:uppercase}
+.grid4 .v{font-weight:600;font-size:16px;margin-top:4px}
+.status{margin-top:10px;padding:9px 10px;border:1.5px solid var(--ink);font:500 12.5px/1.35 var(--mono);display:flex;gap:8px;align-items:flex-start;background:var(--surface)}
+.status.w{border-color:var(--red);border-style:dashed;color:var(--red)}
+.slackbox{border:1.5px solid var(--ink);background:var(--surface);padding:10px}
+.slackbox .say{font-weight:600;font-size:16px}
+.slackbox .say.c{color:var(--red)}
+.track{display:flex;gap:3px;margin-top:10px}
+.track div{flex:1;min-width:0;text-align:center}
+.track i{display:block;height:16px;border:1px solid var(--ink)}
+.track .p i{background:var(--ink)}
+.track .f i{background:repeating-linear-gradient(135deg,var(--ink) 0 1px,transparent 1px 4px)}
+.track .g i{border:2px double var(--ink);background:var(--paper)}
+.track span{display:block;font:400 9px/1 var(--mono);color:var(--ink2);margin-top:4px;white-space:nowrap;overflow:hidden}
+.tklegend{font:400 10.5px/1.4 var(--mono);color:var(--mute);margin-top:6px}
+.req{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line2);width:100%;text-align:left}
+.req .mk{flex:0 0 22px;height:22px;display:grid;place-items:center;font:600 13px/1 var(--mono);border:1.5px solid var(--ink)}
+.req.ok .mk{background:var(--ink);color:var(--on-ink)}
+.req.no .mk{border-color:var(--red);color:var(--red);border-style:dashed}
+.req .rn{flex:1;font-size:14.5px} .req .rs{font:400 11px/1.3 var(--mono);color:var(--ink2);text-align:right}
+.req.no .rs{color:var(--red)}
+.chain{display:flex;flex-direction:column;gap:0;border-left:1.5px solid var(--ink);margin-left:10px;padding-left:12px}
+.chain button{text-align:left;padding:6px 0;font-size:14.5px;display:flex;gap:6px}
+.chain button::before{content:'→';font-family:var(--mono);color:var(--ink2)}
+.later{font:400 12.5px/1.7 var(--mono);color:var(--ink2)}
+.later button{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+.sh-act{margin-top:20px;display:flex;gap:8px}
+.sh-act .btn{flex:1;padding:13px;font-size:13px;text-transform:none}
+.toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--on-ink);font:500 12px/1.3 var(--mono);padding:9px 12px;opacity:0;transition:.2s;z-index:30;pointer-events:none;max-width:90vw}
+.toast.on{opacity:1;transform:translateX(-50%)}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="plan"><span class="lbl">Plano</span><span class="name">Plano principal</span></div>
+    <span class="chip" id="doneChip"></span>
+    <button class="iconbtn" data-act="theme" aria-label="Alternar modo planta (escuro)" title="Modo planta">◐</button>
+  </header>
+  <main id="view"></main>
+  <nav class="tabs" aria-label="Telas">
+    <button data-act="go" data-screen="sem"><span class="g">▦</span>SEMESTRE</button>
+    <button data-act="go" data-screen="ov"><span class="g">▥</span>PLANO</button>
+    <button data-act="go" data-screen="done"><span class="g">☑</span>FEITAS</button>
+    <button data-act="go" data-screen="warn"><span class="g">▲</span>AVISOS<span class="badge" id="wbadge" hidden></span></button>
+  </nav>
+</div>
+<div class="sheet" id="sheet" aria-hidden="true">
+  <div class="scrim" data-act="close"></div>
+  <section class="panel" role="dialog" aria-modal="true" aria-label="Ficha da disciplina" id="panel"></section>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+// ---------- Curriculum data (copied from src/data/energia.ts) ----------
+const VALE = new Set(['MAT01353','MAT01354','MAT01355','FIS01181','FIS01183','FIS01182','FIS01184','QUI01009','INF01040','MAT01167','MAT01169','MAT01168','ENG02213']);
+const OFFER = { EEN99001: [1], EEN99015: [2], EEN99016: [1], EEN99017: [2] };
+// [code, name, short name, credits, etapa, prerequisites, minCredits, noOfficialCode]
+const RAW = [
+  ['MAT01353','Cálculo e Geometria Analítica I-A','Cálculo I',6,1,[]],
+  ['ARQ03318','Desenho Técnico I-A','Desenho Téc. I',4,1,[]],
+  ['FIS01181','Física I-C','Física I',6,1,[]],
+  ['ARQ03317','Geometria Descritiva II-A','Geom. Descritiva',2,1,[]],
+  ['EEN99001','Introdução à Engenharia de Energia','Intro. Eng. Energia',2,1,[]],
+  ['QUI01009','Química Fundamental A','Química',4,1,[]],
+  ['MAT01355','Álgebra Linear I-A','Álgebra Linear',4,2,['MAT01353']],
+  ['MAT01354','Cálculo e Geometria Analítica II-A','Cálculo II',6,2,['MAT01353']],
+  ['ARQ03319','Desenho Técnico II-A','Desenho Téc. II',4,2,['ARQ03317','ARQ03318']],
+  ['FIS01183','Física III-C','Física III',6,2,['FIS01181','MAT01353']],
+  ['INF01040','Introdução à Programação','Intro. Programação',4,2,['MAT01353']],
+  ['EEN99015','Projeto Integrador em Engenharia de Energia I','Proj. Integrador I',8,2,['EEN99001']],
+  ['MAT01167','Equações Diferenciais II','Eq. Diferenciais II',6,3,['MAT01354','MAT01355']],
+  ['ENG09004','Estatística para a Engenharia','Estatística',4,3,['MAT01353']],
+  ['FIS01182','Física Geral - Eletromagnetismo','Eletromagnetismo',6,3,['FIS01181','MAT01354']],
+  ['ENG03041','Mecânica Aplicada I','Mecânica Aplicada I',4,3,['FIS01181','MAT01353']],
+  ['ENG03367','Termodinâmica A','Termodinâmica A',6,3,['FIS01183']],
+  ['MAT01169','Cálculo Numérico','Cálculo Numérico',6,4,['INF01040','MAT01167']],
+  ['ENG10001','Circuitos Elétricos I-C','Circuitos I',4,4,['FIS01182','MAT01167']],
+  ['ADM01135','Engenharia Econômica e Avaliações','Eng. Econômica',2,4,[],62],
+  ['FIS01184','Física IV-C','Física IV',6,4,['FIS01183']],
+  ['MAT01168','Matemática Aplicada II','Mat. Aplicada II',6,4,['MAT01167']],
+  ['ENG10002','Circuitos Elétricos II-C','Circuitos II',4,5,['ENG10001','MAT01168']],
+  ['ENG03077','Combustíveis','Combustíveis',4,5,['ENG03367']],
+  ['ENG10003','Laboratório de Circuitos Elétricos','Lab. Circuitos',2,5,['ENG10001','MAT01168']],
+  ['ENG03352','Mecânica dos Fluidos A','Mec. dos Fluidos',6,5,['ENG03367','MAT01168']],
+  ['ENG10017','Sistemas e Sinais','Sistemas e Sinais',6,5,['MAT01168']],
+  ['ENG04407','Conversão Eletromecânica de Energia I','Conversão I',6,6,['ENG10002','ENG10003']],
+  ['ENG03078','Fundamentos da Combustão','Combustão',3,6,['ENG03077','ENG03352']],
+  ['ENG02213','Materiais Elétricos e Magnéticos','Mat. Elétricos',5,6,['FIS01184']],
+  ['ENG10039','Sistemas de Distribuição de Energia Elétrica','Distribuição',4,6,['ENG10002']],
+  ['ENG03006','Transferência de Calor e Massa','Transf. de Calor',6,6,['ENG03352']],
+  ['ENG04408','Conversão Eletromecânica de Energia II','Conversão II',6,7,['ENG04407']],
+  ['ENG03062','Fundamentos de Engenharia Nuclear','Eng. Nuclear',4,7,['FIS01182','MAT01354']],
+  ['ENG03108','Medições Térmicas','Medições Térmicas',4,7,['ENG03006']],
+  ['ENG10046','Princípios de Eletrônica de Potência','Eletrônica de Pot.',2,7,['ENG10017']],
+  ['EEN99016','Projeto Integrador em Engenharia de Energia II','Proj. Integrador II',8,7,['EEN99015','ENG03006']],
+  ['ENG10040','Sistemas de Transmissão de Energia Elétrica','Transmissão',4,7,['ENG04407']],
+  ['ENG10006','Análise de Sistemas Elétricos de Potência','Análise de SEP',4,8,['ENG04408','ENG10040']],
+  ['ENG03070','Energia Eólica','Energia Eólica',4,8,['ENG03352']],
+  ['ENG03072','Energia Solar Térmica','Solar Térmica',4,8,['ENG03006']],
+  ['ENG09028','Gestão Ambiental','Gestão Ambiental',2,8,[],165],
+  ['ENG10007','Produção de Energia Elétrica','Produção de EE',4,8,['ENG04408','ENG10046']],
+  ['EEN99017','Projeto Integrador em Engenharia de Energia III','Proj. Integrador III',8,8,['EEN99016','ENG10040']],
+  ['ENG03073','Sistemas Térmicos','Sistemas Térmicos',4,8,['ENG03006','MAT01169']],
+  ['ENG03112','Climatização II','Climatização II',4,9,['ENG03006']],
+  ['ENG03074','Energia Solar Fotovoltaica','Fotovoltaica',4,9,['ENG03072','ENG10046']],
+  ['ENG04466','Instalações Elétricas','Instalações',4,9,['ENG04408']],
+  ['ENG10008','Planejamento Energético','Planejamento',4,9,['ENG10006']],
+  ['EEN99014','Pré-TCC em Engenharia de Energia','Pré-TCC',2,9,[],180],
+  ['ESTAGIO','Estágio Supervisionado - Engenharia de Energia','Estágio',0,10,[],160,1],
+  ['TCC','Trabalho de Conclusão de Curso - Engenharia de Energia','TCC',0,10,['EEN99014'],0,1],
+  ['ENG03055','Fundamentos de Engenharia de Segurança do Trabalho - ELE','Segurança do Trab.',2,10,[],120],
+  ['MED05011','Higiene e Segurança do Trabalho - A','Higiene e Seg. Trab.',2,10,[],120],
+];
+const COURSES = RAW.map(([code, name, short, cr, etapa, pre, min, noCode], order) => ({
+  code, name, short, cr, etapa, pre, min: min || 0, noCode: !!noCode, order,
+  campus: noCode ? null : VALE.has(code) ? 'vale' : 'centro',
+  offered: OFFER[code] || [1, 2],
+}));
+const BY = Object.fromEntries(COURSES.map(c => [c.code, c]));
+const ALT = ['ENG03055', 'MED05011']; // Segurança do Trabalho: one of the two is enough
+const TOTAL_CR = COURSES.filter(c => c.code !== 'MED05011').reduce((a, c) => a + c.cr, 0); // 230
+const SEMS = ['2027/1','2027/2','2028/1','2028/2','2029/1','2029/2','2030/1'];
+
+// ---------- Scenario ----------
+const state = {
+  done: new Set(COURSES.filter(c => c.etapa <= 2).map(c => c.code).concat('ENG09004')), // 60 cr
+  plan: {
+    '2027/1': ['MAT01167','FIS01182','ENG03041','ENG03367'],
+    '2027/2': ['MAT01169','ENG10001','ADM01135','FIS01184','MAT01168','ENG10003'], // Lab. Circuitos: warning
+    '2028/1': ['ENG10002','ENG03077','ENG03352','ENG10017','ENG03062'],
+    '2028/2': ['ENG04407','ENG03078','ENG02213','ENG10039','ENG03006','ENG03055'],
+    '2029/1': ['ENG04408','ENG03108','ENG10046','EEN99016','ENG10040'],
+    '2029/2': ['ENG10006','ENG03072','ENG09028','ENG10007','EEN99017','ENG03073','EEN99014'],
+    '2030/1': ['ENG03070','ENG03112','ENG03074','ENG04466','ENG10008','ESTAGIO','TCC'],
+  },
+  cur: 0,
+  showAll: false,
+};
+// Invented slack (semesters a course can slip without delaying graduation). 0 = crítica.
+const SLACK = {MAT01167:0,FIS01182:0,ENG03041:6,ENG03367:1,MAT01169:2,ENG10001:0,ADM01135:5,FIS01184:3,MAT01168:0,ENG10003:0,
+  ENG10002:0,ENG03077:2,ENG03352:1,ENG10017:1,ENG03062:4,ENG04407:0,ENG03078:3,ENG02213:3,ENG10039:3,ENG03006:1,ENG03055:3,MED05011:3,
+  ENG04408:0,ENG03108:2,ENG10046:1,EEN99016:0,ENG10040:0,ENG10006:0,ENG03072:1,ENG09028:1,ENG10007:1,EEN99017:0,ENG03073:1,EEN99014:0,
+  ENG03070:0,ENG03112:0,ENG03074:0,ENG04466:0,ENG10008:0,ESTAGIO:0,TCC:0};
+
+// ---------- Mock rules (the real ones will live in src/engine) ----------
+const isDone = code => state.done.has(code);
+function semIdx(code) { for (let i = 0; i < SEMS.length; i++) if (state.plan[SEMS[i]].includes(code)) return i; return -1; }
+/** Done, or planned in a semester before i. */
+function haveBy(code, i) { if (isDone(code)) return true; const j = semIdx(code); return j >= 0 && j < i; }
+function doneCredits() { return COURSES.reduce((a, c) => a + (isDone(c.code) ? c.cr : 0), 0); }
+function creditsBefore(i) { return COURSES.reduce((a, c) => a + (haveBy(c.code, i) ? c.cr : 0), 0); }
+function creditsIn(i) { return state.plan[SEMS[i]].reduce((a, k) => a + BY[k].cr, 0); }
+function altDropped(code) { if (!ALT.includes(code)) return false; const o = ALT.find(x => x !== code); return isDone(o) || semIdx(o) >= 0; }
+function check(code, i) {
+  const c = BY[code], missing = [];
+  for (const p of c.pre) if (!haveBy(p, i)) { const j = semIdx(p); missing.push({ code: p, where: j === i ? 'same' : j > i ? SEMS[j] : null }); }
+  const have = creditsBefore(i), credOk = have >= c.min, termOk = c.offered.includes(+SEMS[i].slice(-1));
+  return { ok: !missing.length && credOk && termOk, missing, credOk, have, termOk };
+}
+function reasonText(code, i, r = check(code, i)) {
+  const c = BY[code], parts = [];
+  if (r.missing.length) parts.push('Falta: ' + r.missing.map(m => BY[m.code].name + (m.where === 'same' ? ' (no mesmo semestre)' : m.where ? ` (planejada em ${m.where})` : '')).join(', '));
+  if (!r.credOk) parts.push(`Precisa de ${c.min} créditos (você terá ${r.have})`);
+  if (!r.termOk) parts.push(`Só é oferecida em semestres /${c.offered[0]}`);
+  return parts.join(' · ');
+}
+/** Student's etapa after semester i (i = -1: from done courses only). 11 = all done. */
+function etapaAfter(i) {
+  for (let e = 1; e <= 10; e++) for (const c of COURSES.filter(c => c.etapa === e)) {
+    if (ALT.includes(c.code)) { if (ALT.some(a => haveBy(a, i + 1))) continue; return e; }
+    if (!haveBy(c.code, i + 1)) return e;
+  }
+  return 11;
+}
+function warnings() {
+  const out = [];
+  SEMS.forEach((s, i) => state.plan[s].forEach(code => { const r = check(code, i); if (!r.ok) out.push({ code, i, r, text: reasonText(code, i, r) }); }));
+  return out;
+}
+function campusCount(i) {
+  let v = 0, c = 0; state.plan[SEMS[i]].forEach(k => { if (BY[k].campus === 'vale') v++; else if (BY[k].campus === 'centro') c++; });
+  return { v, c, text: [v && `${v} no Vale`, c && `${c} no Centro`].filter(Boolean).join(', ') || 'nenhuma aula' };
+}
+/** Rows for the semester view: every not-done course that isn't planned earlier. */
+function semRows(i) {
+  return COURSES.filter(c => !isDone(c.code)).filter(c => {
+    const j = semIdx(c.code); if (j >= 0 && j < i) return false; if (j !== i && altDropped(c.code)) return false; return true;
+  }).map(c => { const j = semIdx(c.code), r = check(c.code, i); return { c, j, r, st: j === i ? (r.ok ? 'planned' : 'warn') : (r.ok ? 'available' : 'locked') }; });
+}
+function togglePlan(code, i) {
+  const j = semIdx(code);
+  if (j >= 0) state.plan[SEMS[j]] = state.plan[SEMS[j]].filter(k => k !== code);
+  if (j !== i) state.plan[SEMS[i]].push(code);
+}
+function nextOkSem(code, from) { for (let i = from + 1; i < SEMS.length; i++) if (check(code, i).ok) return i; return -1; }
+function unlocks(code) {
+  const direct = COURSES.filter(c => c.pre.includes(code)), seen = new Set(direct.map(c => c.code)), later = [];
+  const q = [...direct];
+  while (q.length) { const x = q.shift(); COURSES.filter(c => c.pre.includes(x.code) && !seen.has(c.code)).forEach(c => { seen.add(c.code); later.push(c); q.push(c); }); }
+  return { direct, later: later.sort((a, b) => a.order - b.order) };
+}
+function gradSem() { const last = SEMS.length - 1; return etapaAfter(last) === 11 ? SEMS[last] : null; }
+function unplannedCount() { return COURSES.filter(c => !isDone(c.code) && semIdx(c.code) < 0 && !altDropped(c.code)).length; }
+const slackShort = code => SLACK[code] === undefined ? '' : SLACK[code] === 0 ? 'crítica' : `pode adiar ${SLACK[code]} sem.`;
+const slackLong = code => SLACK[code] === 0 ? 'Crítica: atrasar atrasa a formatura.' : `Pode adiar ${SLACK[code]} semestre${SLACK[code] > 1 ? 's' : ''} sem atrasar a formatura.`;
+const campusName = c => c.campus === 'vale' ? 'Vale' : c.campus === 'centro' ? 'Centro' : 'sem campus';
+const etapaLabel = e => e === 11 ? 'formatura' : `etapa ${e}`;
+
+
+// ---------- UI (option A: Prancheta) ----------
+let screen = 'sem', sheetCode = null, sheetCtx = 0;
+const $ = s => document.querySelector(s);
+const SVG_CHECK = '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M2.5 7.5l3 3 6-7"/></svg>';
+
+function sq(st) { return `<span class="sq" aria-hidden="true">${st === 'planned' || st === 'warn' || st === 'done' ? SVG_CHECK : ''}</span>`; }
+function metaLine(c, extra = '') {
+  const s = slackShort(c.code);
+  return `<div class="meta"><span>${c.noCode ? 'sem código' : c.code}</span><span>${c.cr} cr</span><span>E${c.etapa}</span><span>${campusName(c).toUpperCase()}</span>${s ? `<span class="${SLACK[c.code] === 0 ? 'crit' : ''}">${s}</span>` : ''}${extra}</div>`;
+}
+const stWord = { planned: 'planejada', available: 'disponível', locked: 'bloqueada', warn: 'planejada, com aviso' };
+
+function viewSem() {
+  const i = state.cur, cr = creditsIn(i), before = etapaAfter(i - 1), after = etapaAfter(i), camp = campusCount(i);
+  const rows = semRows(i), vis = rows.filter(r => state.showAll || r.st !== 'locked');
+  const nAvail = rows.filter(r => r.st !== 'locked').length, nLocked = rows.length - nAvail;
+  const ws = warnings(), hidden = COURSES.filter(c => isDone(c.code)).length + COURSES.filter(c => { const j = semIdx(c.code); return j >= 0 && j < i; }).length;
+  const tot = camp.v + camp.c || 1;
+  return `
+  <div class="tb">
+    <div class="tb-row">
+      <button class="tb-nav" data-act="prev" ${i === 0 ? 'disabled' : ''} aria-label="Semestre anterior"><span class="ar">‹</span>${i ? SEMS[i - 1] : 'início'}</button>
+      <div class="tb-title"><div class="lbl">SEMESTRE ${i + 1} DE ${SEMS.length}</div><div class="sem">${SEMS[i]}</div>
+        <div class="dots">${SEMS.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div></div>
+      <button class="tb-nav" data-act="next" ${i === SEMS.length - 1 ? 'disabled' : ''} aria-label="Próximo semestre"><span class="ar">›</span>${i < SEMS.length - 1 ? SEMS[i + 1] : 'fim'}</button>
+    </div>
+    <div class="tb-cells">
+      <div class="tb-cell"><div class="lbl">Créditos</div><div class="v mono">${cr}</div><div class="s">planejados</div></div>
+      <div class="tb-cell"><div class="lbl">Ao concluir</div><div class="v">${etapaLabel(after)}</div><div class="s">${after > before ? `↑ sobe da ${before}` : '= continua'}</div></div>
+      <div class="tb-cell"><div class="lbl">Campus</div><div class="v" style="font-size:14px">${camp.text}</div>
+        <div class="split" title="Vale sólido, Centro hachurado"><i class="v1" style="width:${camp.v / tot * 100}%"></i><i class="c1" style="width:${camp.c / tot * 100}%"></i></div></div>
+    </div>
+  </div>
+  ${ws.length ? `<button class="alert" data-act="go" data-screen="warn"><b>▲</b><span>${ws.length} aviso${ws.length > 1 ? 's' : ''} no plano: ${BY[ws[0].code].short} em ${SEMS[ws[0].i]}. Ver →</span></button>` : ''}
+  <div class="sec-h"><span>${state.showAll ? `Todas · ${rows.length}` : `Disponíveis · ${nAvail}`}</span>
+    <button class="toggle" data-act="all" aria-pressed="${state.showAll}"><span>mostrar todas</span><span class="sw"></span><span class="st">${state.showAll ? 'SIM' : 'NÃO'}</span></button></div>
+  <div class="legend" aria-hidden="true"><span>■ planejada</span><span>□ disponível</span><span>⧄ bloqueada</span><span style="color:var(--red)">! crítica</span><span style="color:var(--red)">▲ aviso</span></div>
+  <div class="list">${vis.map(r => rowSem(r, i)).join('')}</div>
+  <p class="hint">${state.showAll ? '' : `${nLocked} bloqueadas ocultas. `}${hidden} já feitas ou planejadas antes não aparecem. Deslize para trocar de semestre.</p>`;
+}
+function rowSem({ c, j, r, st }, i) {
+  const tag = j >= 0 && j !== i ? `<span class="tag">em ${SEMS[j]}</span>` : '';
+  const why = st === 'locked' ? `<div class="why">${reasonText(c.code, i, r)}</div>` : st === 'warn' ? `<div class="why w">${reasonText(c.code, i, r)}</div>` : '';
+  const label = st === 'locked' ? `${c.name}: bloqueada` : st === 'planned' || st === 'warn' ? `Tirar ${c.name} de ${SEMS[i]}` : `Planejar ${c.name} em ${SEMS[i]}`;
+  return `<div class="row ${st}">
+    <button class="box" data-act="plan" data-code="${c.code}" ${st === 'locked' ? 'disabled' : ''} aria-label="${label}" aria-pressed="${st === 'planned' || st === 'warn'}">${sq(st)}</button>
+    <button class="rb" data-act="open" data-code="${c.code}" data-ctx="${i}" aria-label="${c.name}, ${stWord[st]}. Abrir ficha">
+      <div class="nm">${c.name}</div>${metaLine(c, tag ? `<span>${tag}</span>` : '')}${why}</button></div>`;
+}
+
+function viewOv() {
+  const ws = warnings(), g = gradSem(), sems = SEMS.map((s, i) => ({ s, i, cr: creditsIn(i) })).filter(x => x.cr || state.plan[x.s].length);
+  const avg = Math.round(sems.reduce((a, x) => a + x.cr, 0) / (sems.length || 1));
+  return `
+  <div class="ov-sum"><div><div class="lbl">Semestres</div><div class="v">${SEMS.length}</div></div>
+    <div><div class="lbl">Média</div><div class="v">${avg} cr</div></div>
+    <div><div class="lbl">Formatura*</div><div class="v">${g || '—'}</div></div></div>
+  <div class="sec-h"><span>Plano principal · ${SEMS[0]} → ${SEMS[SEMS.length - 1]}</span><span>deslize →</span></div>
+  <div class="cols">
+    ${SEMS.map((s, i) => { const cr = creditsIn(i), e = etapaAfter(i);
+      return `<section class="col"><button class="col-h ${i === state.cur ? 'cur' : ''}" data-act="goSem" data-i="${i}" aria-label="Abrir ${s}">
+        <div class="sem">${s}</div><div class="s"><span>${cr} cr</span><span>${campusCount(i).v}V ${campusCount(i).c}C</span></div></button>
+        <ul>${state.plan[s].map(k => { const c = BY[k], w = !check(k, i).ok, crit = SLACK[k] === 0;
+          return `<li class="${w ? 'w' : crit ? 'k' : ''}"><button data-act="open" data-code="${k}" data-ctx="${i}"><span class="g">${w ? '▲' : crit ? '!' : '■'}</span><span class="n">${c.short}</span><span class="c">${c.cr}</span></button></li>`; }).join('') || '<li class="hint" style="padding:10px">vazio</li>'}</ul>
+        <div class="ruler" title="${cr} de 30 créditos"><i style="width:${Math.min(cr / 30, 1) * 100}%"></i></div>
+        <div class="col-f">ao concluir: <b>${etapaLabel(e)}</b></div></section>`; }).join('')}
+    <section class="col grad">
+      ${g ? `<div class="stamp"><div class="lbl">FORMATURA PREVISTA</div><div class="sem">${g}</div></div>`
+          : `<div class="stamp"><div class="lbl">PLANO INCOMPLETO</div><div class="sem" style="font-size:18px">faltam ${unplannedCount()}</div></div>`}
+      <p>* A estimativa conta só as disciplinas obrigatórias. Eletivas ficam de fora.</p>
+      ${ws.length ? `<p style="color:var(--red)">▲ ${ws.length} aviso no plano: a data pode mudar.</p>` : ''}
+    </section>
+  </div>
+  <div class="legend"><span>■ planejada</span><span style="color:var(--red)">! crítica</span><span style="color:var(--red)">▲ aviso</span><span>régua: créditos (0–30)</span></div>
+  <p class="hint">Toque num semestre para abrir. Toque numa disciplina para ver a ficha.</p>`;
+}
+
+function viewDone() {
+  const dc = doneCredits();
+  const ticks = [[62, 'Econ.'], [120, 'Seg.'], [160, 'Estág.'], [180, 'Pré-TCC']];
+  return `
+  <div class="meter"><div class="lbl">Créditos obrigatórios feitos</div>
+    <div class="big">${dc}<small> / ${TOTAL_CR}</small></div>
+    <div class="mbar"><i style="width:${dc / TOTAL_CR * 100}%"></i>${ticks.map(([v, l]) => `<span class="tick" style="left:${v / TOTAL_CR * 100}%"><span>${v}</span></span>`).join('')}</div></div>
+  <p class="note" style="margin-top:12px">Toque em cada disciplina que você já passou. Isso vale para todos os planos e pode ser editado depois.</p>
+  ${[1,2,3,4,5,6,7,8,9,10].map(e => { const cs = COURSES.filter(c => c.etapa === e), n = cs.filter(c => isDone(c.code)).length, all = n === cs.length;
+    const ecr = cs.filter(c => c.code !== 'MED05011').reduce((a, c) => a + c.cr, 0);
+    return `<div class="eh"><div class="t">ETAPA ${e}<small>${n}/${cs.length} feitas · ${ecr} cr</small></div>
+      <button class="btn ${all ? '' : 'pri'}" data-act="etapa" data-e="${e}">${all ? 'desmarcar etapa' : 'marcar etapa inteira'}</button></div>
+      ${cs.map(c => `<button class="drow ${isDone(c.code) ? 'done' : ''}" data-act="done" data-code="${c.code}" aria-pressed="${isDone(c.code)}">${sq(isDone(c.code) ? 'done' : '')}<span class="dn">${c.name}</span><span class="dc">${c.noCode ? '' : c.code + '<br>'}${c.cr} cr</span></button>`).join('')}`; }).join('')}
+  <p class="hint">Segurança do Trabalho: basta uma das duas.</p>`;
+}
+
+function viewWarn() {
+  const ws = warnings();
+  return `
+  <div class="sec-h" style="margin-top:4px"><span>Avisos do plano · ${ws.length}</span></div>
+  <p class="note">Quando uma disciplina perde um pré-requisito, ela fica marcada aqui com o motivo. Nada é apagado sozinho.</p>
+  ${ws.length ? ws.map((w, n) => { const c = BY[w.code], to = nextOkSem(w.code, w.i);
+    return `<article class="wcard"><div class="wh">▲ AVISO ${String(n + 1).padStart(2, '0')}<span style="margin-left:auto">${SEMS[w.i]}</span></div>
+      <div class="wb"><div class="nm">${c.name}</div>${metaLine(c)}
+      <div class="why w">${w.text}</div>
+      <div class="wexp">Pré-requisitos precisam estar feitos ou planejados num semestre <b>anterior</b>. ${to >= 0 ? `Em ${SEMS[to]} ela já pode ser feita.` : ''}</div>
+      <div class="acts">${to >= 0 ? `<button class="btn pri" data-act="move" data-code="${w.code}" data-i="${to}">mover para ${SEMS[to]}</button>` : ''}
+        <button class="btn" data-act="open" data-code="${w.code}" data-ctx="${w.i}">ver ficha</button>
+        <button class="btn" data-act="goSem" data-i="${w.i}">abrir ${SEMS[w.i]}</button></div></div></article>`; }).join('')
+  : `<div class="status" style="margin-top:14px">■ Nenhum aviso. Todas as disciplinas planejadas têm os pré-requisitos em dia.</div>
+     <p class="hint">Para ver um aviso: em FEITAS, desmarque Introdução à Programação. Cálculo Numérico (2027/2) perde um pré-requisito.</p>`}`;
+}
+
+function viewSheet() {
+  const c = BY[sheetCode], j = semIdx(c.code), ctx = j >= 0 ? j : sheetCtx, r = check(c.code, ctx), done = isDone(c.code);
+  let status, stCls = '';
+  if (done) status = '■ Feita.';
+  else if (j >= 0 && !r.ok) { status = `▲ Planejada em ${SEMS[j]}, com aviso. ${reasonText(c.code, j, r)}`; stCls = 'w'; }
+  else if (j >= 0) status = `■ Planejada em ${SEMS[j]}.`;
+  else if (r.ok) status = `□ Disponível em ${SEMS[ctx]}, ainda não planejada.`;
+  else status = `⧄ Bloqueada em ${SEMS[ctx]}. ${reasonText(c.code, ctx, r)}`;
+  const reqs = c.pre.map(p => { const pj = semIdx(p), ok = haveBy(p, ctx);
+    const where = isDone(p) ? 'feita' : pj < 0 ? 'não planejada' : pj === ctx ? `${SEMS[pj]} · mesmo semestre` : pj > ctx ? `${SEMS[pj]} · depois` : `planejada ${SEMS[pj]}`;
+    return `<button class="req ${ok ? 'ok' : 'no'}" data-act="open" data-code="${p}" data-ctx="${ctx}"><span class="mk">${ok ? '✓' : '✗'}</span><span class="rn">${BY[p].name}</span><span class="rs">${ok ? 'tem' : 'falta'}<br>${where}</span></button>`; });
+  if (c.min) reqs.push(`<div class="req ${r.credOk ? 'ok' : 'no'}"><span class="mk">${r.credOk ? '✓' : '✗'}</span><span class="rn">${c.min} créditos obrigatórios antes</span><span class="rs">você terá<br>${r.have}</span></div>`);
+  if (c.offered.length === 1) reqs.push(`<div class="req ${r.termOk ? 'ok' : 'no'}"><span class="mk">${r.termOk ? '✓' : '✗'}</span><span class="rn">Só oferecida em semestres /${c.offered[0]}</span><span class="rs">${SEMS[ctx]}</span></div>`);
+  const u = unlocks(c.code), s = SLACK[c.code];
+  const start = j >= 0 ? j : ctx;
+  const track = !done && s !== undefined ? SEMS.slice(start).map((sem, k) => `<div class="${k === 0 ? 'p' : k <= s ? 'f' : ''}"><i></i><span>${sem.slice(2)}</span></div>`).join('') + `<div class="g"><i></i><span>form.</span></div>` : '';
+  let act;
+  if (done) act = `<button class="btn" data-act="go" data-screen="done">Editar em feitas</button>`;
+  else if (j >= 0) act = `<button class="btn" data-act="plan" data-code="${c.code}" data-i="${j}">Tirar de ${SEMS[j]}</button><button class="btn pri" data-act="goSem" data-i="${j}">Abrir ${SEMS[j]}</button>`;
+  else act = `<button class="btn pri" data-act="plan" data-code="${c.code}" data-i="${ctx}" ${r.ok ? '' : 'disabled'}>${r.ok ? `Planejar em ${SEMS[ctx]}` : `Bloqueada em ${SEMS[ctx]}`}</button>`;
+  return `<div class="sh-top"><button class="iconbtn" data-act="close" aria-label="Fechar">←</button><span class="lbl">FICHA DA DISCIPLINA</span></div>
+  <div class="sh-body">
+    <div class="sh-code">${c.noCode ? 'sem código oficial' : c.code}</div>
+    <h1 class="sh-name">${c.name}</h1>
+    <div class="grid4"><div><div class="lbl">Créditos</div><div class="v mono">${c.cr}${c.cr === 0 ? ` <small style="font-size:11px">(${BY[c.code].code === 'ESTAGIO' ? '160 h' : '45 h'})</small>` : ''}</div></div>
+      <div><div class="lbl">Etapa oficial</div><div class="v mono">${c.etapa}</div></div>
+      <div><div class="lbl">Campus</div><div class="v">${campusName(c)}</div></div>
+      <div><div class="lbl">Oferta</div><div class="v">${c.offered.length === 2 ? 'todo semestre' : `só /${c.offered[0]}`}</div></div></div>
+    <div class="status ${stCls}">${status}</div>
+    ${!done && s !== undefined ? `<div class="sec-h"><span>Folga</span><span>${s === 0 ? 'crítica' : `${s} sem.`}</span></div>
+      <div class="slackbox"><div class="say ${s === 0 ? 'c' : ''}">${slackLong(c.code)}</div>
+      <div class="track">${track}</div><div class="tklegend">■ planejada · ▨ folga · ▢ formatura prevista</div></div>` : ''}
+    <div class="sec-h"><span>Pré-requisitos</span><span>${c.pre.length || c.min ? `para ${SEMS[ctx]}` : ''}</span></div>
+    ${reqs.length ? reqs.join('') : '<p class="note">Nenhum. Pode ser feita a qualquer momento.</p>'}
+    <div class="sec-h"><span>O que libera</span><span>${u.direct.length + u.later.length} no total</span></div>
+    ${u.direct.length ? `<div class="chain">${u.direct.map(d => `<button data-act="open" data-code="${d.code}" data-ctx="${ctx}">${d.name}</button>`).join('')}</div>` : '<p class="note">Nenhuma disciplina depende desta.</p>'}
+    ${u.later.length ? `<p class="note" style="margin-top:10px">Depois, em cadeia:</p><p class="later">${u.later.map(d => `<button data-act="open" data-code="${d.code}" data-ctx="${ctx}">${d.short}</button>`).join(' · ')}</p>` : ''}
+    <div class="sh-act">${act}</div>
+  </div>`;
+}
+
+// ---------- plumbing ----------
+function render() {
+  $('#view').innerHTML = { sem: viewSem, ov: viewOv, done: viewDone, warn: viewWarn }[screen]();
+  document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-current', b.dataset.screen === screen ? 'page' : 'false'));
+  const n = warnings().length, bd = $('#wbadge'); bd.hidden = !n; bd.textContent = n;
+  $('#doneChip').textContent = `${doneCredits()} cr feitos`;
+  if (sheetCode) $('#panel').innerHTML = viewSheet();
+}
+function openSheet(code, ctx) { sheetCode = code; sheetCtx = ctx; $('#panel').innerHTML = viewSheet(); $('#panel').scrollTop = 0; $('#sheet').classList.add('open'); $('#sheet').setAttribute('aria-hidden', 'false'); }
+function closeSheet() { sheetCode = null; $('#sheet').classList.remove('open'); $('#sheet').setAttribute('aria-hidden', 'true'); }
+let tt; function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => el.classList.remove('on'), 1800); }
+function go(s) { screen = s; closeSheet(); render(); window.scrollTo(0, 0); }
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]'); if (!t || t.disabled) return;
+  const d = t.dataset;
+  switch (d.act) {
+    case 'go': go(d.screen); break;
+    case 'goSem': state.cur = +d.i; go('sem'); break;
+    case 'prev': if (state.cur > 0) { state.cur--; render(); } break;
+    case 'next': if (state.cur < SEMS.length - 1) { state.cur++; render(); } break;
+    case 'all': state.showAll = !state.showAll; render(); break;
+    case 'open': openSheet(d.code, +(d.ctx ?? state.cur)); break;
+    case 'close': closeSheet(); break;
+    case 'plan': { const i = d.i !== undefined ? +d.i : state.cur, was = semIdx(d.code); togglePlan(d.code, i);
+      toast(semIdx(d.code) === i ? `${BY[d.code].short} planejada em ${SEMS[i]}${was >= 0 ? ` (saiu de ${SEMS[was]})` : ''}` : `${BY[d.code].short} saiu de ${SEMS[i]}`); render(); break; }
+    case 'move': { const c = d.code, to = +d.i; togglePlan(c, to); toast(`${BY[c].short} movida para ${SEMS[to]}`); render(); break; }
+    case 'done': state.done.has(d.code) ? state.done.delete(d.code) : state.done.add(d.code); render(); break;
+    case 'etapa': { const cs = COURSES.filter(c => c.etapa === +d.e), all = cs.every(c => isDone(c.code)); cs.forEach(c => all ? state.done.delete(c.code) : state.done.add(c.code)); render(); break; }
+    case 'theme': { const dark = document.documentElement.dataset.theme !== 'dark'; document.documentElement.dataset.theme = dark ? 'dark' : 'light'; try { localStorage.setItem('prancheta-theme', dark ? 'dark' : 'light'); } catch (_) {} break; }
+  }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+// swipe between semesters
+let sx = null, sy = null;
+$('#view').addEventListener('touchstart', e => { if (screen !== 'sem') return; sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+$('#view').addEventListener('touchend', e => { if (sx === null) return; const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; sx = null;
+  if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) { if (dx < 0 && state.cur < SEMS.length - 1) state.cur++; else if (dx > 0 && state.cur > 0) state.cur--; render(); } });
+try { const t = localStorage.getItem('prancheta-theme'); document.documentElement.dataset.theme = t || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); } catch (_) {}
+render();
+</script>
+</body>
+</html>
