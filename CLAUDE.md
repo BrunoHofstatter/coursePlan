@@ -5,7 +5,7 @@ A static website where Engenharia de Energia students at UFRGS mark the courses 
 ## Read first
 
 - `docs/design-decisions.md`: what the app does and every product rule. It is the source of truth. If the code and the doc disagree, ask Bruno; don't silently pick one.
-- `docs/ui.md`: visual style and component guide (written in phase 1; until then, keep UI minimal).
+- `docs/ui.md`: visual style and component guide ("Usina" layout, Noturno dark palette). Read it before building or changing any UI. Its reference mockup is `public/ui-options/opus-5-5-b-noturno.html`; when the guide is unclear, match the mockup.
 
 ## Stack
 
@@ -30,6 +30,7 @@ A static website where Engenharia de Energia students at UFRGS mark the courses 
 
 - All UI text is in Brazilian Portuguese. Code, identifiers and comments are in English.
 - Mobile-first: design and check every screen at phone width (~375px) before desktop.
+- Colours, fonts, radii and status styles come from the tokens in `docs/ui.md`. No raw hex values in components, and status is never shown by colour alone.
 - Saved data carries a schema version and the curriculum version. Any change to the saved shape needs a migration, because real users keep data in their browsers.
 - Credit requirements always use official credits. `classCredits` is only for the auto-plan's "effective credits" cap option.
 - After launch, work on short-lived feature branches and merge into `main` with a PR, because `main` is what's live.
