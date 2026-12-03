@@ -1,11 +1,9 @@
 import { Calendar, ChartColumn, CircleCheck, TriangleAlert, Zap } from 'lucide-react'
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
-import { settingsForPlan } from './engine/autoplan'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getCourse } from './engine/curriculum'
 import { getActivePlan, lastNavigableSemester, pendingSemesterEnd, plansAffectedByDone } from './engine/plans'
 import { doneCredits, plannedAt, planSummary, planWarnings, semesterAt } from './engine/rules'
 import { firstOpenSemester, type SemesterId } from './engine/semesters'
-import { courseSlack } from './engine/slack'
 import { newPlanId } from './storage/storage'
 import { Sheet } from './ui/components/Sheet'
 import { useToast } from './ui/components/Toast'
@@ -18,6 +16,7 @@ import { CourseSheet } from './ui/sheets/CourseSheet'
 import { PlansSheet } from './ui/sheets/PlansSheet'
 import { SemesterEndSheet } from './ui/sheets/SemesterEndSheet'
 import { curriculum, useAppState } from './ui/state'
+import { useSlack } from './ui/useSlack'
 import { plural } from './ui/text'
 
 type Tab = 'semestre' | 'caminho' | 'feitas' | 'avisos'
@@ -100,11 +99,9 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
   const doneCount = doneCredits(ctx)
   // Slack re-runs the scheduler many times, so it's computed from a deferred copy: taps stay instant
   // and the chips catch up a moment later.
-  const slackCtx = useDeferredValue(ctx)
-  const slack = useMemo(
-    () => courseSlack(curriculum, slackCtx.done, slackCtx.plan, settingsForPlan(slackCtx.plan)),
-    [slackCtx],
-  )
+  // Computed in a worker, and only where it's shown (Semestre, Caminho, the course sheet).
+  const slackShown = tab === 'semestre' || tab === 'caminho' || (sheetOpen && sheet?.kind === 'course')
+  const slack = useSlack(ctx, slackShown)
 
   const openCourse = useCallback((code: string, at: number) => {
     setSheet({ kind: 'course', code, semester: at })

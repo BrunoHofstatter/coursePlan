@@ -7,7 +7,13 @@ import { firstOpenSemester, isSemesterId } from '../engine/semesters'
 // Every saved copy carries the schema version and the curriculum it was made with,
 // so future changes can migrate old data instead of breaking it.
 
-export const STORAGE_KEY = 'planejador-semestres'
+/**
+ * Each schema version that older open tabs could clobber gets its own key. A tab still running an
+ * older app keeps writing to the old key and can't overwrite newer data. Older keys are only read,
+ * to migrate once, and are never written or deleted.
+ */
+export const STORAGE_KEY = 'planejador-semestres:v2'
+export const LEGACY_KEYS = ['planejador-semestres']
 /**
  * Version history:
  * 1 — done courses and plans.
@@ -188,7 +194,25 @@ export function loadData(store: KeyValueStore | null, index: CurriculumIndex, to
   } catch {
     return { status: 'unavailable', data: newAppData(today), canSave: false }
   }
-  if (text === null) return { status: 'new', data: newAppData(today), canSave: true }
+  if (text === null) {
+    // First visit on this version: bring over data from an older key, if any (left in place).
+    for (const key of LEGACY_KEYS) {
+      let legacy: string | null = null
+      try {
+        legacy = store.getItem(key)
+      } catch {
+        // ignore
+      }
+      if (legacy === null) continue
+      try {
+        const parsed = parseSaved(JSON.parse(legacy), index)
+        if (parsed.ok) return { status: 'loaded', data: parsed.data, canSave: true, dropped: parsed.dropped }
+      } catch {
+        // an unreadable old copy stays where it is
+      }
+    }
+    return { status: 'new', data: newAppData(today), canSave: true }
+  }
   try {
     const parsed = parseSaved(JSON.parse(text), index)
     if (parsed.ok) return { status: 'loaded', data: parsed.data, canSave: true, dropped: parsed.dropped }

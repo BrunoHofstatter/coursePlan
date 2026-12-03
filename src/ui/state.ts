@@ -1,6 +1,4 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { energia } from '../data/energia'
-import { indexCurriculum } from '../engine/curriculum'
 import type { AppData, Plan, PlanSettings } from '../engine/model'
 import {
   applySemesterEnd,
@@ -19,8 +17,9 @@ import { createContext, type PlanContext } from '../engine/rules'
 import type { SemesterId } from '../engine/semesters'
 import { STORAGE_KEY, browserStore, loadData, parseSaved, saveData, type LoadResult } from '../storage/storage'
 
-/** The one curriculum this version of the app knows. */
-export const curriculum = indexCurriculum(energia)
+import { curriculum } from './curriculum'
+
+export { curriculum }
 
 export type Action =
   | { type: 'setDone'; codes: string[]; done: boolean }

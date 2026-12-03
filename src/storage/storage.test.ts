@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { energia } from '../data/energia'
 import { indexCurriculum } from '../engine/curriculum'
 import type { AppData } from '../engine/model'
-import { STORAGE_KEY, exportFile, importFile, loadData, saveData, toSaved, type KeyValueStore } from './storage'
+import { LEGACY_KEYS, STORAGE_KEY, exportFile, importFile, loadData, saveData, toSaved, type KeyValueStore } from './storage'
 
 const index = indexCurriculum(energia)
 const now = new Date('2026-12-03T12:00:00')
@@ -55,6 +55,15 @@ describe('storage', () => {
     const store = memoryStore({ [STORAGE_KEY]: newer })
     expect(loadData(store, index, now)).toMatchObject({ status: 'newer', canSave: false })
     expect(store.items[STORAGE_KEY]).toBe(newer)
+  })
+
+  it('migrates data from the old key once, leaving the old copy for older open tabs', () => {
+    const v1 = JSON.stringify({ ...toSaved(data, index, now), schemaVersion: 1 })
+    const store = memoryStore({ [LEGACY_KEYS[0]]: v1 })
+    expect(loadData(store, index, now)).toMatchObject({ status: 'loaded', data })
+    saveData(store, data, index, now)
+    expect(store.items[LEGACY_KEYS[0]]).toBe(v1)
+    expect(JSON.parse(store.items[STORAGE_KEY]).schemaVersion).toBe(2)
   })
 
   it('works in memory when the browser blocks storage', () => {

@@ -1,11 +1,11 @@
 import { ArrowLeft, Lock, Minus, Plus } from 'lucide-react'
 import { useDeferredValue, useMemo, useState, type FormEvent } from 'react'
-import { autoPlan, settingsForPlan, type AutoPlanOption, type OptionKind } from '../../engine/autoplan'
-import { getCourse } from '../../engine/curriculum'
+import { autoPlan, settingsForPlan, type AutoPlanOption, type AutoPlanResult, type OptionKind } from '../../engine/autoplan'
+import { getCourse, type CurriculumIndex } from '../../engine/curriculum'
 import { DEFAULT_PLAN_SETTINGS, MAX_CAP, MIN_CAP, type Plan, type PlanSettings } from '../../engine/model'
 import { uniqueName } from '../../engine/plans'
 import { createContext, creditsIn, etapaAfter, remainingCourses, semesterAt, type PlanContext } from '../../engine/rules'
-import { addSemesters, type SemesterId } from '../../engine/semesters'
+import { addSemesters, semesterDiff, type SemesterId } from '../../engine/semesters'
 import { plural } from '../text'
 
 interface AutoPlanSheetProps {
@@ -44,25 +44,49 @@ function Stepper({ value, onChange, label, muted }: { value: number; onChange: (
   )
 }
 
-/** Per-semester credits and the etapa reached, as small bars (option cards and preview). */
+/** Per-semester credits and the etapa reached, as small bars, with a text version for screen readers. */
 function Bars({ ctx }: { ctx: PlanContext }) {
   const n = ctx.plan.semesters.length
   const max = Math.max(1, ...Array.from({ length: n }, (_, i) => creditsIn(ctx, i)))
+  const describe = (i: number) => {
+    const etapa = etapaAfter(ctx, i)
+    return `${semesterAt(ctx, i)}: ${creditsIn(ctx, i)} créditos, ${etapa === null ? 'formatura' : `etapa ${etapa}`}`
+  }
   return (
-    <div className="apbars" aria-hidden>
-      {Array.from({ length: n }, (_, i) => {
-        const credits = creditsIn(ctx, i)
-        const etapa = etapaAfter(ctx, i)
-        return (
-          <div key={i} className="apbar">
-            <span className="v">{credits}</span>
-            <i style={{ height: `${Math.max(4, (credits / max) * 44)}px` }} />
-            <span className="e">{etapa === null ? '🎓' : `E${etapa}`}</span>
-          </div>
-        )
-      })}
-    </div>
+    <>
+      <span className="sr-only">{Array.from({ length: n }, (_, i) => describe(i)).join('; ')}.</span>
+      <span className="apbars" aria-hidden>
+        {Array.from({ length: n }, (_, i) => {
+          const credits = creditsIn(ctx, i)
+          const etapa = etapaAfter(ctx, i)
+          return (
+            <span key={i} className="apbar">
+              <span className="v">{credits}</span>
+              <i style={{ height: `${Math.max(4, (credits / max) * 44)}px` }} />
+              <span className="e">{etapa === null ? '🎓' : `E${etapa}`}</span>
+            </span>
+          )
+        })}
+      </span>
+    </>
   )
+}
+
+/** What to tell the student when no option could be made. */
+function blockedText(result: AutoPlanResult, index: CurriculumIndex): string {
+  const names = (codes: string[]) => codes.map((c) => getCourse(index, c).name).join(', ')
+  const b = result.blocked
+  if (!b) return ''
+  switch (b.reason) {
+    case 'warnings':
+      return `Este plano tem ${plural(b.codes.length, 'uma disciplina com aviso', 'disciplinas com aviso')} (${names(b.codes)}). Ajeite em Avisos primeiro: o plano automático não mexe no que você colocou.`
+    case 'cap':
+      return `${names(b.codes)} ${plural(b.codes.length, 'tem', 'têm')} mais créditos que o limite. Aumente o limite de créditos${b.codes.some((c) => getCourse(index, c).classCredits !== undefined) ? ' ou ative os créditos efetivos' : ''}.`
+    case 'conflict':
+      return `Não dá para completar sem mexer no que você já colocou: ${names(b.codes)}. Tire ${plural(b.codes.length, 'essa disciplina', 'essas disciplinas')} do plano (ou mude de semestre) e tente de novo.`
+    case 'noRoom':
+      return 'Não deu para completar o plano com esses ajustes. Destrave algum semestre ou aumente o limite de créditos.'
+  }
 }
 
 /** The auto-plan (docs/design-decisions.md → Auto-plan), opened from Caminho. */
@@ -70,10 +94,11 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave }: AutoPlan
   const plan = ctx.plan
   const settings = plan.settings ?? DEFAULT_PLAN_SETTINGS
   const [showSemesters, setShowSemesters] = useState(false)
-  const [chosen, setChosen] = useState<OptionKind | null>(null)
+  const [chosen, setChosen] = useState<{ option: AutoPlanOption; settings: PlanSettings } | null>(null)
   const [name, setName] = useState('')
 
   // Computing takes a moment on slow phones; the settings respond at once and the cards follow.
+  // While they're catching up, the cards can't be opened, so a choice always matches its settings.
   const deferredPlan = useDeferredValue(plan)
   const computing = deferredPlan !== plan
   const result = useMemo(
@@ -96,22 +121,25 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave }: AutoPlan
         : [...settings.locked, semester],
     })
 
-  // Semesters worth adjusting: the plan's own, and those the options would use, plus one.
-  const longest = Math.max(plan.semesters.length, ...result.options.map((o) => o.plan.semesters.length))
+  // Semesters worth adjusting: the plan's own, those the options use, every semester with a saved
+  // lock or limit (so they can always be undone), plus one.
+  const savedIndexes = [...settings.locked, ...Object.keys(settings.capOverrides)].map((s) => semesterDiff(plan.start, s))
+  const longest = Math.max(plan.semesters.length, ...result.options.map((o) => o.plan.semesters.length), ...savedIndexes.map((i) => i + 1))
   const semesterRows = Array.from({ length: Math.max(longest + 1, 4) }, (_, i) => addSemesters(plan.start, i))
-  const lockedCount = settings.locked.filter((s) => semesterRows.includes(s)).length
-  const overrideCount = Object.keys(settings.capOverrides).filter((s) => semesterRows.includes(s)).length
+  const lockedCount = settings.locked.filter((s) => semesterDiff(plan.start, s) >= 0).length
+  const overrideCount = Object.keys(settings.capOverrides).filter((s) => semesterDiff(plan.start, s) >= 0).length
 
-  const option = result.options.find((o) => o.kind === chosen) ?? null
   const ctxOf = (o: AutoPlanOption) => createContext(ctx.index, ctx.done, o.plan)
+  const unit = settings.effectiveCredits ? 'cr (efetivos)' : 'cr'
 
   const save = (e: FormEvent) => {
     e.preventDefault()
-    if (!option || !name.trim()) return
-    onSave({ name: name.trim(), start: plan.start, semesters: option.plan.semesters, settings })
+    if (!chosen || !name.trim()) return
+    onSave({ name: name.trim(), start: plan.start, semesters: chosen.option.plan.semesters, settings: chosen.settings })
   }
 
-  if (option) {
+  if (chosen) {
+    const option = chosen.option
     const octx = ctxOf(option)
     return (
       <form onSubmit={save}>
@@ -138,11 +166,15 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave }: AutoPlan
                 </div>
                 <div className="chips">
                   {codes.length === 0 && <span className="ch">nada</span>}
-                  {codes.map((code) => (
-                    <span key={code} className={`ch ${option.added.has(code) ? '' : 'elsewhere'}`}>
-                      {getCourse(ctx.index, code).shortName}
-                    </span>
-                  ))}
+                  {codes.map((code) => {
+                    const mine = !option.added.has(code)
+                    return (
+                      <span key={code} className={`ch ${mine ? 'elsewhere' : ''}`}>
+                        {getCourse(ctx.index, code).shortName}
+                        {mine && <span className="sr-only"> (sua)</span>}
+                      </span>
+                    )
+                  })}
                 </div>
               </section>
             )
@@ -183,14 +215,14 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave }: AutoPlan
         </div>
         <div className="setrow">
           <span>
-            <b>Maximizar ordenamento</b>
+            <b id="ap-ord">Maximizar ordenamento</b>
             <small>Termina a etapa mais baixa o quanto antes, mesmo que custe um semestre.</small>
           </span>
           <button
             type="button"
             className="switch"
             aria-pressed={settings.maximizeOrdenamento}
-            aria-label="Maximizar ordenamento"
+            aria-labelledby="ap-ord"
             onClick={() => update({ maximizeOrdenamento: !settings.maximizeOrdenamento })}
           >
             <span className="tr" />
@@ -198,14 +230,14 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave }: AutoPlan
         </div>
         <div className="setrow">
           <span>
-            <b>Créditos efetivos</b>
+            <b id="ap-eff">Créditos efetivos</b>
             <small>Conta os Projetos Integradores como 2 créditos no limite (eles têm 2 de aula).</small>
           </span>
           <button
             type="button"
             className="switch"
             aria-pressed={settings.effectiveCredits}
-            aria-label="Créditos efetivos"
+            aria-labelledby="ap-eff"
             onClick={() => update({ effectiveCredits: !settings.effectiveCredits })}
           >
             <span className="tr" />
@@ -264,8 +296,8 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave }: AutoPlan
         </p>
       )}
       {!result.feasible ? (
-        <div className="empty">
-          Não deu para completar o plano com esses ajustes. Destrave algum semestre ou aumente o limite de créditos.
+        <div className="empty" role="status">
+          {blockedText(result, ctx.index)}
         </div>
       ) : (
         <div className="apcards" aria-busy={computing}>
@@ -280,14 +312,15 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave }: AutoPlan
                 type="button"
                 key={o.kind}
                 className="apcard"
+                disabled={computing}
                 onClick={() => {
-                  setChosen(o.kind)
+                  setChosen({ option: o, settings: deferredPlan.settings ?? DEFAULT_PLAN_SETTINGS })
                   setName(uniqueName(plans, `${plan.name} · ${TITLES[o.kind]}`))
                 }}
               >
                 <span className="apcard-h">
                   <b>{TITLES[o.kind]}</b>
-                  <span className="ch">{`até ${o.maxLoad} cr`}</span>
+                  <span className="ch">{`até ${o.maxLoad} ${unit}`}</span>
                 </span>
                 <span className="apcard-g">
                   Formatura <b>{semesterAt(octx, o.graduation)}</b>* · {o.plan.semesters.length} semestres
@@ -298,7 +331,7 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave }: AutoPlan
                     +{cost} {plural(cost, 'semestre', 'semestres')} pelo ordenamento
                   </span>
                 )}
-                {cost === 0 && settings.maximizeOrdenamento && o.kind === 'fastest' && (
+                {cost <= 0 && settings.maximizeOrdenamento && o.kind === 'fastest' && (
                   <span className="ch slack" style={{ alignSelf: 'flex-start' }}>
                     Ordenamento sem custo
                   </span>

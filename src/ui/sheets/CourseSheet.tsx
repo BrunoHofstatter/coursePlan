@@ -34,8 +34,8 @@ export function CourseSheet(props: CourseSheetProps) {
   const done = isDone(ctx, code)
   const check = checkCourse(ctx, code, i)
   const reason = reasonText(ctx, check, i)
-  // Slack where the course is planned, or where the student is looking.
-  const slackInfo = done ? null : slackAt(props.slack, code, at ?? i)
+  // Slack seen from the semester the sheet was opened from, like the card that opened it.
+  const slackInfo = done ? null : slackAt(props.slack, code, i)
 
   let banner: { cls: string; icon: ReactNode; text: string }
   if (done) banner = { cls: 'done', icon: <Check strokeWidth={3} />, text: 'Feita' }
@@ -194,6 +194,7 @@ export function CourseSheet(props: CourseSheetProps) {
             <p>
               {slackLong(slackInfo)}
               <small>
+                {at !== i && `Contando a partir de ${label}. `}
                 {slackInfo.semesters === 0
                   ? 'Se ela escorregar, a formatura escorrega junto.'
                   : `Dá para empurrar até ${slackInfo.atLeast ? 'pelo menos ' : ''}${semesterAt(ctx, slackInfo.latest)} sem mudar a data de formatura.`}{' '}

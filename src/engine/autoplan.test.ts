@@ -90,8 +90,24 @@ describe('schedule', () => {
   })
 
   it('reports an incomplete schedule instead of looping forever', () => {
-    const settings: AutoPlanSettings = { cap: 28, locked: Array.from({ length: 30 }, (_, i) => i) }
-    expect(schedule(index, BRUNO, plan('2027/1'), settings).complete).toBe(false)
+    // Projetos Integradores have 8 credits: they never fit under a cap of 4.
+    expect(schedule(index, [], plan('2027/1'), { cap: 4 }).complete).toBe(false)
+  })
+
+  it('never goes over the cap, even for a course heavier than it', () => {
+    const onlyPI3 = energia.courses.map((c) => c.code).filter((c) => !['EEN99017', 'TCC', 'MED05011'].includes(c))
+    const s = schedule(index, onlyPI3, plan('2027/2'), { cap: 4 })
+    expect(s.semesters.flat()).not.toContain('EEN99017')
+    expect(s.ok).toBe(false)
+  })
+
+  it('searches past locked semesters and late fixed courses instead of a fixed horizon', () => {
+    const allButTwo = energia.courses.map((c) => c.code).filter((c) => !['ENG03041', 'TCC', 'MED05011'].includes(c))
+    const late = plan('2027/1', [...Array.from({ length: 30 }, () => []), ['ENG03041']])
+    const s = schedule(index, allButTwo, late, S28)
+    expect(s.ok).toBe(true)
+    expect(s.semesters[30]).toEqual(['ENG03041', 'TCC'])
+    expect(bestSchedule(index, [], plan('2027/1'), { cap: 8 }).ok).toBe(true)
   })
 })
 
@@ -125,13 +141,94 @@ describe('autoPlan options', () => {
     expect(leaves(fast.plan, 3)).toBeLessThanOrEqual(leaves(plain.plan, 3))
   })
 
-  it('is not feasible when everything is locked', () => {
-    const result = autoPlan(index, BRUNO, plan('2027/1'), { cap: 28, locked: Array.from({ length: 30 }, (_, i) => i) })
-    expect(result).toMatchObject({ feasible: false, options: [] })
+  it('works around many locked semesters (graduating later) instead of giving up', () => {
+    const result = autoPlan(index, BRUNO, plan('2027/1'), { cap: 28, locked: Array.from({ length: 10 }, (_, i) => i) })
+    expect(result.feasible).toBe(true)
+    expect(result.options[0].graduation).toBe(16)
+  })
+
+  it('refuses when the student’s own plan has warnings', () => {
+    const result = autoPlan(index, [], plan('2027/1', [['MAT01354']]), S28)
+    expect(result).toMatchObject({ feasible: false, blocked: { reason: 'warnings', codes: ['MAT01354'] } })
+  })
+
+  it('names the student’s course that makes completion impossible', () => {
+    const almost = energia.courses.map((c) => c.code).filter((c) => !['EEN99017', 'TCC', 'MED05011'].includes(c))
+    const result = autoPlan(index, almost, plan('2027/1', [['TCC']]), S28)
+    expect(result).toMatchObject({ feasible: false, blocked: { reason: 'conflict', codes: ['TCC'] } })
+  })
+
+  it('names a course heavier than every cap', () => {
+    const almost = energia.courses.map((c) => c.code).filter((c) => !['EEN99017', 'TCC', 'MED05011'].includes(c))
+    const result = autoPlan(index, almost, plan('2027/2'), { cap: 4 })
+    expect(result).toMatchObject({ feasible: false, blocked: { reason: 'cap', codes: ['EEN99017'] } })
+    expect(autoPlan(index, almost, plan('2027/2'), { cap: 4, effectiveCredits: true }).feasible).toBe(true)
+  })
+
+  it('with ordenamento, takes once-a-year courses of the current etapa when they are offered', () => {
+    const result = autoPlan(index, [], plan('2027/1'), { cap: 12, maximizeOrdenamento: true })
+    const p = result.options[0].plan
+    expect(p.semesters[0]).toContain('EEN99001')
+    expect(etapaAfter(createContext(index, [], p), 1)).toBeGreaterThanOrEqual(2)
+  })
+
+  it('keeps the cards consistent: fastest first, balanced same date and lighter, +1 lighter still', () => {
+    const cases: [string[], string, AutoPlanSettings][] = [
+      [BRUNO, '2027/1', S28],
+      [etapas(1, 2, 3, 4, 5, 6, 7, 8, 9), '2027/1', S28],
+      [etapas(1, 2, 3), '2027/1', { cap: 13, maximizeOrdenamento: true }],
+      [[], '2027/2', { cap: 20, effectiveCredits: true }],
+    ]
+    for (const [done, start, settings] of cases) {
+      const r = autoPlan(index, done, plan(start), settings)
+      const [fastest, ...rest] = r.options
+      for (const o of r.options) {
+        expectValid(done, o.plan, settings)
+        expect(o.graduation).toBeGreaterThanOrEqual(fastest.graduation)
+        expect(o.maxLoad).toBe(Math.max(...o.plan.semesters.map((s) => s.reduce((a, c) => a + capCredits(getCourse(index, c), settings.effectiveCredits), 0))))
+      }
+      for (const o of rest) {
+        if (o.kind === 'balanced') expect(o.graduation).toBe(fastest.graduation)
+        if (o.kind === 'extra') expect(o.graduation).toBe(fastest.graduation + 1)
+        expect(o.maxLoad).toBeLessThan(fastest.maxLoad)
+      }
+    }
+    // Only Pré-TCC… already done: nothing to lighten, so no "+1 semestre" that just adds an empty term.
+    const nearlyDone = autoPlan(index, etapas(1, 2, 3, 4, 5, 6, 7, 8, 9), plan('2027/1'), S28)
+    expect(nearlyDone.options.map((o) => o.kind)).not.toContain('extra')
   })
 })
 
 describe('courseSlack', () => {
+  it('stays silent when the plan has warnings', () => {
+    expect(courseSlack(index, [], plan('2027/1', [['MAT01354']]), S28)).toBeNull()
+  })
+
+  it('never suggests a delay that breaks a fixed credit requirement', () => {
+    // 60 credits done; Eng. Econômica (62) fixed in semester 1 needs Mecânica's 4 credits in semester 0.
+    const p = plan('2027/1', [['ENG03041'], ['ADM01135']])
+    const result = courseSlack(index, BRUNO, p, { cap: 28, locked: [0] })!
+    expect(result.slack.get('ENG03041')).toBe(0)
+  })
+
+  it('reports the real latest semester, beyond 4', () => {
+    const rest = energia.courses.map((c) => c.code).filter((c) => !['ENG03041', 'TCC', 'MED05011'].includes(c))
+    const p = plan('2027/1', [['ENG03041'], [], [], [], [], [], [], [], ['TCC']])
+    const result = courseSlack(index, [...rest, 'MED05011'], p, S28)!
+    expect(result.latest.get('ENG03041')).toBe(8)
+  })
+
+  it('keeps locked dependents in place and does not swap Segurança courses', () => {
+    const allBut = (...codes: string[]) => energia.courses.map((c) => c.code).filter((c) => !codes.includes(c) && c !== 'MED05011')
+    const calc = plan('2027/1', [['MAT01353'], [], ['MAT01354', 'TCC']])
+    const done1 = [...allBut('MAT01353', 'MAT01354', 'TCC'), 'ENG03055']
+    expect(courseSlack(index, done1, calc, { cap: 28, locked: [2] })!.slack.get('MAT01353')).toBe(1)
+
+    const seg = plan('2027/1', [['MED05011'], [], ['TCC']])
+    const done2 = allBut('ENG03055', 'TCC')
+    expect(courseSlack(index, done2, seg, { cap: 28, locked: [1, 2] })!.slack.get('MED05011')).toBe(0)
+  })
+
   it('marks the critical chain as crítica and gives room to courses off it', () => {
     const result = courseSlack(index, BRUNO, plan('2027/1'), S28)!
     expect(result.graduation).toBe(6)
