@@ -1,0 +1,1973 @@
+<!doctype html>
+<!--
+  Opção: "Subestação" (gemini-4-neon-b)
+  Ideia: painel de controle tátil dark-first (com alternador para tema claro) focado em uso com uma mão no celular.
+  A troca de semestre (‹ 2027/1 ›) e o filtro "Mostrar todas" ficam num dock inferior na zona do polegar, enquanto a visão
+  do semestre separa claramente "No semestre", "Disponíveis" e "Bloqueadas" usando elevação, bordas tracejadas e selos
+  tipográficos (✓, +, 🔒, ⚡, ⚠). A ficha da disciplina abre em tela cheia com navegação em pilha entre pré-requisitos, e
+  a tela de disciplinas feitas usa uma grade compacta de 2 colunas por etapa.
+  Trade-off: navegação muito confortável para uma mão e menos rolagem em "Feitas", mas ter controles no topo (telas) e
+  embaixo (dock do semestre) ocupa um pouco mais de área útil vertical, e os blocos em 2 colunas quebram nomes longos de
+  disciplinas da UFRGS em mais linhas do que uma lista larga.
+-->
+<html lang="pt-BR" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Subestação — Planejador Engenharia de Energia UFRGS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root[data-theme="dark"] {
+  --bg: #0b0d12;
+  --surface: #131720;
+  --surface-hi: #1a202e;
+  --surface-recess: #0f1219;
+  --ink: #f1f5f9;
+  --ink-2: #a5b1c5;
+  --mute: #6b768c;
+  --border: #252c3d;
+  --border-hi: #38435b;
+
+  --cyan: #2dd4bf;
+  --cyan-soft: rgba(45, 212, 191, .13);
+  --cyan-ink: #072926;
+  --coral: #fb7185;
+  --coral-soft: rgba(251, 113, 133, .14);
+  --amber: #fbbf24;
+  --amber-soft: rgba(251, 191, 36, .13);
+  --amber-ink: #2c1a00;
+  --emerald: #34d399;
+  --emerald-soft: rgba(52, 211, 153, .14);
+  --dock-bg: rgba(15, 19, 28, .92);
+}
+:root[data-theme="light"] {
+  --bg: #eef1f5;
+  --surface: #ffffff;
+  --surface-hi: #f6f8fb;
+  --surface-recess: #e7ebf1;
+  --ink: #0f172a;
+  --ink-2: #475569;
+  --mute: #64748b;
+  --border: #d2dae6;
+  --border-hi: #94a3b8;
+
+  --cyan: #0d9488;
+  --cyan-soft: #e6f7f5;
+  --cyan-ink: #ffffff;
+  --coral: #e11d48;
+  --coral-soft: #fff0f3;
+  --amber: #d97706;
+  --amber-soft: #fef6e4;
+  --amber-ink: #ffffff;
+  --emerald: #059669;
+  --emerald-soft: #e6f8f1;
+  --dock-bg: rgba(255, 255, 255, .94);
+}
+
+:root {
+  --disp: 'Space Grotesk', system-ui, sans-serif;
+  --sans: 'Inter', system-ui, sans-serif;
+  --mono: 'Space Mono', ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  font-family: var(--sans);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.4;
+  min-height: 100vh;
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+button:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+svg { display: block; flex-shrink: 0; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.disp { font-family: var(--disp); }
+
+.app {
+  max-width: 440px;
+  margin: 0 auto;
+  min-height: 100vh;
+  background: var(--bg);
+  position: relative;
+  padding-bottom: 108px;
+}
+@media (min-width: 520px) {
+  body { background: color-mix(in srgb, var(--bg) 82%, #000); }
+  .app {
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    box-shadow: 0 0 48px rgba(0,0,0,.35);
+  }
+}
+
+/* Sticky top header + segmented screen bar */
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  background: var(--dock-bg);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 14px 10px;
+}
+.hdr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.plan-id {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.led {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--cyan);
+  box-shadow: 0 0 10px var(--cyan);
+  flex-shrink: 0;
+}
+.plan-name {
+  font: 700 15.5px/1.1 var(--disp);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.plan-deg {
+  font: 400 10.5px/1 var(--mono);
+  color: var(--mute);
+  margin-top: 2px;
+}
+.hdr-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pill-cr {
+  font: 700 11.5px/1 var(--mono);
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: var(--surface-hi);
+  border: 1px solid var(--border-hi);
+  color: var(--emerald);
+  white-space: nowrap;
+}
+.theme-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  background: var(--surface-hi);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  color: var(--ink-2);
+}
+
+/* Top segmented screen tabs */
+.seg-nav {
+  margin-top: 9px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-recess);
+  border: 1px solid var(--border);
+}
+.seg-nav button {
+  padding: 7px 4px;
+  border-radius: 7px;
+  font: 600 12px/1 var(--sans);
+  color: var(--mute);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  transition: background .12s, color .12s;
+}
+.seg-nav button[aria-current="page"] {
+  background: var(--surface-hi);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--border-hi);
+}
+.seg-badge {
+  font: 700 10px/1 var(--mono);
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: var(--amber);
+  color: var(--amber-ink);
+}
+
+main { padding: 12px 14px 12px; }
+
+/* Semester Telemetry Strip */
+.sem-banner {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.sem-title {
+  font: 700 28px/1 var(--disp);
+  letter-spacing: -.02em;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.sem-pos {
+  font: 400 11.5px/1 var(--mono);
+  color: var(--mute);
+}
+
+.telem-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.05fr 1.15fr;
+  gap: 8px;
+}
+.telem-tile {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 9px 10px;
+}
+.t-k {
+  font: 700 9.5px/1 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .07em;
+  color: var(--mute);
+}
+.t-v {
+  font: 700 17px/1.15 var(--disp);
+  margin-top: 5px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.t-sub {
+  font: 400 10.5px/1.2 var(--mono);
+  color: var(--ink-2);
+  margin-top: 4px;
+}
+.load-bar {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--surface-recess);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  margin-top: 6px;
+}
+.load-fill {
+  height: 100%;
+  background: var(--cyan);
+}
+.up-pill {
+  font: 700 10px/1 var(--mono);
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--emerald-soft);
+  color: var(--emerald);
+  border: 1px solid var(--emerald);
+}
+.up-pill.flat {
+  background: var(--surface-recess);
+  color: var(--mute);
+  border-color: var(--border);
+}
+
+/* Warning Banner */
+.warn-strip {
+  margin-top: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--amber-soft);
+  border: 1.5px solid var(--amber);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.warn-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--amber);
+  color: var(--amber-ink);
+  font: 700 14px/1 var(--mono);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.warn-strip .msg { flex: 1; font-size: 12.5px; font-weight: 600; color: var(--ink); line-height: 1.3; }
+.warn-strip .cta { font: 700 11px/1 var(--mono); color: var(--amber); white-space: nowrap; }
+
+/* Section headers */
+.sec-row {
+  margin: 16px 0 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sec-label {
+  font: 700 11px/1 var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sec-cnt {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--surface-hi);
+  border: 1px solid var(--border);
+  color: var(--ink);
+  font-size: 10.5px;
+}
+
+/* Course cards */
+.cards { display: flex; flex-direction: column; gap: 8px; }
+
+.ccard {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  align-items: stretch;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.ccard.is-planned {
+  background: var(--surface-hi);
+  border-color: var(--border-hi);
+  box-shadow: inset 4px 0 0 var(--cyan);
+}
+.ccard.is-warn {
+  background: var(--amber-soft);
+  border: 1.5px dashed var(--amber);
+  flex-direction: column;
+}
+.ccard.is-locked {
+  background: var(--surface-recess);
+  border: 1.5px dashed var(--border);
+}
+
+.hazard-top {
+  height: 5px;
+  width: 100%;
+  background: repeating-linear-gradient(135deg, var(--amber) 0 7px, transparent 7px 14px);
+}
+.ccard-row {
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+}
+
+.ccard-main {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 8px 11px 13px;
+  text-align: left;
+}
+.ccard.is-planned .ccard-main { padding-left: 16px; }
+
+.cc-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+.cc-name {
+  font-weight: 600;
+  font-size: 14.5px;
+  line-height: 1.25;
+  color: var(--ink);
+}
+.ccard.is-locked .cc-name { color: var(--ink-2); font-weight: 500; }
+
+.cc-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 6px;
+  margin-top: 7px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 700 10.5px/1 var(--mono);
+  padding: 3.5px 6.5px;
+  border-radius: 5px;
+  background: var(--surface-recess);
+  border: 1px solid var(--border);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.chip.camp-v { color: var(--ink); border-color: var(--border-hi); }
+.chip.camp-c { border-style: dashed; }
+.chip.crit {
+  background: var(--coral-soft);
+  border-color: var(--coral);
+  color: var(--coral);
+}
+.chip.slack {
+  background: var(--cyan-soft);
+  border-color: color-mix(in srgb, var(--cyan) 45%, transparent);
+  color: var(--cyan);
+}
+.chip.state-plan {
+  background: var(--cyan);
+  border-color: var(--cyan);
+  color: var(--cyan-ink);
+}
+.chip.state-warn {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--amber-ink);
+}
+.chip.state-lock {
+  background: transparent;
+  border: 1px dashed var(--mute);
+  color: var(--mute);
+}
+.chip.state-later {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
+.cc-reason {
+  margin-top: 7px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-size: 12px;
+  line-height: 1.35;
+  background: rgba(127, 127, 127, .09);
+  color: var(--ink-2);
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.ccard.is-warn .cc-reason {
+  background: var(--surface);
+  border: 1px solid var(--amber);
+  color: var(--ink);
+  flex-direction: column;
+}
+.fix-pill {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--amber);
+  color: var(--amber-ink);
+  font: 700 11px/1 var(--mono);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Right-side tactile action button */
+.cc-act {
+  width: 54px;
+  flex: 0 0 54px;
+  display: grid;
+  place-items: center;
+  border-left: 1px solid var(--border);
+  background: rgba(127, 127, 127, .03);
+}
+.act-box {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1.5px solid var(--border-hi);
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+}
+.ccard.is-planned .act-box {
+  background: var(--cyan);
+  border-color: var(--cyan);
+  color: var(--cyan-ink);
+}
+.ccard.is-warn .act-box {
+  background: var(--amber);
+  border-color: var(--amber);
+  color: var(--amber-ink);
+}
+.ccard.is-locked .cc-act { cursor: not-allowed; }
+.ccard.is-locked .act-box {
+  border-style: dashed;
+  border-color: var(--mute);
+  color: var(--mute);
+}
+
+/* Bottom Thumb-Zone Semester Dock */
+.thumb-dock {
+  position: fixed;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(412px, calc(100% - 24px));
+  background: var(--dock-bg);
+  backdrop-filter: blur(16px);
+  border: 1.5px solid var(--border-hi);
+  border-radius: 16px;
+  padding: 7px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .42);
+  z-index: 30;
+}
+.dock-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.dock-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--surface-hi);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+}
+.dock-btn:disabled { opacity: .3; cursor: default; }
+.dock-sem {
+  min-width: 78px;
+  text-align: center;
+  font: 700 15px/1 var(--disp);
+}
+.dock-sem small {
+  display: block;
+  font: 400 10px/1 var(--mono);
+  color: var(--mute);
+  margin-top: 3px;
+}
+.dock-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 11px;
+  border-radius: 10px;
+  background: var(--surface-hi);
+  border: 1px solid var(--border);
+  font: 600 12px/1 var(--sans);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.dock-toggle[aria-pressed="true"] {
+  background: var(--cyan-soft);
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+.dot-ind {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+}
+.dock-toggle[aria-pressed="true"] .dot-ind { background: currentColor; }
+
+/* Overview Kanban Columns */
+.ov-bar {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 11px 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ov-scroll {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 12px 14px;
+  margin: 0 -14px;
+  scroll-snap-type: x proximity;
+}
+.k-col {
+  flex: 0 0 256px;
+  scroll-snap-align: start;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.k-col.has-warn { border: 1.5px dashed var(--amber); }
+.k-hd {
+  width: 100%;
+  text-align: left;
+  padding: 11px 12px;
+  background: var(--surface-hi);
+  border-bottom: 1px solid var(--border);
+}
+.k-hd-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.k-sem { font: 700 19px/1 var(--disp); }
+.k-cr { font: 700 12.5px/1 var(--mono); color: var(--cyan); }
+.k-meta {
+  display: flex;
+  justify-content: space-between;
+  font: 400 11px/1 var(--mono);
+  color: var(--ink-2);
+  margin-top: 6px;
+}
+.k-list {
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.k-item {
+  width: 100%;
+  text-align: left;
+  padding: 8px 9px;
+  border-radius: 8px;
+  background: var(--surface-recess);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--cyan);
+}
+.k-item.crit { border-left-color: var(--coral); }
+.k-item.warn {
+  border: 1px dashed var(--amber);
+  border-left: 3px solid var(--amber);
+  background: var(--amber-soft);
+}
+.k-item .nm { font-weight: 600; font-size: 12.5px; line-height: 1.25; }
+.k-item .mt {
+  margin-top: 4px;
+  font: 400 10.5px/1 var(--mono);
+  color: var(--mute);
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.k-col.grad {
+  background: linear-gradient(160deg, var(--surface-hi) 0%, var(--surface) 100%);
+  border: 1.5px solid var(--emerald);
+  padding: 16px 14px;
+  justify-content: space-between;
+  gap: 14px;
+}
+.grad-note {
+  padding: 10px 11px;
+  border-radius: 9px;
+  background: var(--surface-recess);
+  border: 1px solid var(--border-hi);
+  border-left: 3px solid var(--amber);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+
+/* Done Courses: 2-Column Compact Tile Grid */
+.done-hero {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 13px;
+}
+.done-hd {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+.done-num {
+  font: 700 32px/1 var(--disp);
+  color: var(--emerald);
+}
+.done-num small {
+  font: 400 13px/1 var(--mono);
+  color: var(--mute);
+}
+.ms-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 10px;
+}
+.ms {
+  font: 700 10.5px/1 var(--mono);
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: var(--surface-recess);
+  border: 1px solid var(--border);
+  color: var(--mute);
+}
+.ms.hit {
+  background: var(--emerald-soft);
+  border-color: var(--emerald);
+  color: var(--emerald);
+}
+
+.et-block { margin-top: 16px; }
+.et-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.et-title {
+  font: 700 15px/1 var(--disp);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.et-sub { font: 400 11px/1 var(--mono); color: var(--mute); }
+.et-all {
+  font: 700 11px/1 var(--mono);
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-hi);
+  background: var(--surface-hi);
+  color: var(--ink);
+}
+.et-all.done {
+  background: var(--emerald-soft);
+  border-color: var(--emerald);
+  color: var(--emerald);
+}
+.tile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+}
+.dtile {
+  position: relative;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 10px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 82px;
+  gap: 8px;
+}
+.dtile.is-done {
+  background: var(--emerald-soft);
+  border-color: var(--emerald);
+}
+.dtile-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+.dtile-nm {
+  font-weight: 600;
+  font-size: 12.5px;
+  line-height: 1.25;
+}
+.dtile-chk {
+  width: 19px;
+  height: 19px;
+  border-radius: 5px;
+  border: 1.5px solid var(--border-hi);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  font-size: 11px;
+}
+.dtile.is-done .dtile-chk {
+  background: var(--emerald);
+  border-color: var(--emerald);
+  color: #052e1c;
+  font-weight: 700;
+}
+.dtile-ft {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 400 10.5px/1 var(--mono);
+  color: var(--mute);
+}
+.dtile-info {
+  padding: 2px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  color: var(--ink-2);
+  font: 700 10px/1 var(--mono);
+}
+
+/* Warnings Screen */
+.inc-head {
+  background: var(--amber-soft);
+  border: 1.5px solid var(--amber);
+  border-radius: 13px;
+  padding: 13px;
+}
+.inc-head.ok {
+  background: var(--emerald-soft);
+  border-color: var(--emerald);
+}
+.inc-card {
+  margin-top: 12px;
+  background: var(--surface);
+  border: 1.5px dashed var(--amber);
+  border-radius: 13px;
+  overflow: hidden;
+}
+.inc-body { padding: 12px 13px; }
+.cause-flow {
+  margin-top: 9px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: var(--surface-recess);
+  border: 1px solid var(--border);
+  font: 400 11.5px/1.4 var(--mono);
+  color: var(--ink-2);
+}
+.inc-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 11px;
+}
+.b-primary {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--amber);
+  color: var(--amber-ink);
+  font: 700 11.5px/1 var(--mono);
+}
+.b-ghost {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface-hi);
+  border: 1px solid var(--border-hi);
+  color: var(--ink);
+  font: 700 11.5px/1 var(--mono);
+}
+
+/* Full-screen Course Detail Modal */
+.modal-fs {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: var(--bg);
+  display: none;
+  justify-content: center;
+}
+.modal-fs.open { display: flex; }
+.modal-shell {
+  width: min(440px, 100%);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  animation: fadeSlide .16s ease-out;
+}
+@keyframes fadeSlide {
+  from { transform: translateX(18px); opacity: .6; }
+  to { transform: translateX(0); opacity: 1; }
+}
+.fs-top {
+  padding: 12px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--surface-hi);
+  border: 1px solid var(--border);
+  font: 600 13px/1 var(--sans);
+}
+.fs-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 14px 24px;
+}
+.fs-title {
+  font: 700 22px/1.2 var(--disp);
+  margin-top: 8px;
+}
+.fs-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 14px;
+}
+.fs-spec {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 11px;
+}
+.fs-spec .k { font: 700 9.5px/1 var(--mono); color: var(--mute); text-transform: uppercase; }
+.fs-spec .v { font: 700 15px/1.2 var(--disp); margin-top: 4px; }
+
+.slack-meter-card {
+  margin-top: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 12px;
+}
+.slack-meter-card.crit {
+  background: var(--coral-soft);
+  border-color: var(--coral);
+}
+.slack-meter-card.done {
+  background: var(--emerald-soft);
+  border-color: var(--emerald);
+}
+.meter-bars {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+  margin: 9px 0 8px;
+}
+.meter-bars i {
+  height: 7px;
+  border-radius: 3px;
+  background: var(--border);
+}
+.meter-bars i.on { background: var(--cyan); }
+.meter-bars.crit i { background: rgba(251, 113, 133, .22); }
+.meter-bars.done i { background: var(--emerald); }
+
+.dep-group { margin-top: 16px; }
+.dep-group h4 {
+  font: 700 11px/1 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: var(--mute);
+  margin-bottom: 8px;
+}
+.dep-cards { display: flex; flex-direction: column; gap: 6px; }
+.dep-row {
+  width: 100%;
+  text-align: left;
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dep-row .nm { font-weight: 600; font-size: 13px; }
+.fs-ft {
+  padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  display: flex;
+  gap: 8px;
+}
+.fs-cta {
+  flex: 1;
+  padding: 13px 14px;
+  border-radius: 11px;
+  font: 700 14px/1 var(--disp);
+  text-align: center;
+  background: var(--cyan);
+  color: var(--cyan-ink);
+}
+.fs-cta.danger {
+  background: var(--coral-soft);
+  border: 1.5px solid var(--coral);
+  color: var(--coral);
+}
+.fs-cta.warn {
+  background: var(--amber);
+  color: var(--amber-ink);
+}
+.fs-cta:disabled {
+  background: var(--surface-recess);
+  border: 1px dashed var(--border-hi);
+  color: var(--mute);
+  cursor: not-allowed;
+}
+
+.toast {
+  position: fixed;
+  top: 70px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-8px);
+  background: var(--ink);
+  color: var(--bg);
+  padding: 8px 14px;
+  border-radius: 999px;
+  font: 700 11.5px/1 var(--mono);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .16s, transform .16s;
+  z-index: 80;
+  white-space: nowrap;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.empty-box {
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px dashed var(--border);
+  color: var(--mute);
+  text-align: center;
+  font-size: 13px;
+}
+.foot-note {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--mute);
+  line-height: 1.4;
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="header">
+    <div class="hdr-row">
+      <div class="plan-id">
+        <span class="led" aria-hidden="true"></span>
+        <div>
+          <div class="plan-name">Plano principal</div>
+          <div class="plan-deg">Engenharia de Energia · UFRGS</div>
+        </div>
+      </div>
+      <div class="hdr-actions">
+        <button class="pill-cr" data-act="go" data-screen="done" id="hdr-cr">60/230 cr.</button>
+        <button class="theme-btn" data-act="toggle-theme" aria-label="Alternar tema claro/escuro" id="theme-btn">☀</button>
+      </div>
+    </div>
+    <nav class="seg-nav" aria-label="Telas">
+      <button data-act="go" data-screen="sem" aria-current="page">Semestre</button>
+      <button data-act="go" data-screen="ov">Visão geral</button>
+      <button data-act="go" data-screen="done">Feitas</button>
+      <button data-act="go" data-screen="warn">Avisos <span class="seg-badge" id="nav-wbadge" hidden>0</span></button>
+    </nav>
+  </header>
+
+  <main id="view"></main>
+
+  <div class="thumb-dock" id="thumb-dock" role="region" aria-label="Controles do semestre"></div>
+</div>
+
+<div class="modal-fs" id="modal-fs" aria-hidden="true">
+  <div class="modal-shell" role="dialog" aria-modal="true" aria-label="Detalhes da disciplina" id="modal-shell"></div>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+// Curriculum from src/data/energia.ts (Engenharia de Energia — UFRGS)
+const VALE = new Set([
+  'MAT01353','MAT01354','MAT01355','FIS01181','FIS01183','FIS01182','FIS01184',
+  'QUI01009','INF01040','MAT01167','MAT01169','MAT01168','ENG02213'
+]);
+const OFFER = { EEN99001: [1], EEN99015: [2], EEN99016: [1], EEN99017: [2] };
+const HOURS = { ESTAGIO: 160, TCC: 45 };
+const CLASS_CR = { EEN99015: 2, EEN99016: 2, EEN99017: 2 };
+
+// [code, name, credits, etapa, prerequisites, minCredits, noOfficialCode]
+const RAW = [
+  ['MAT01353','Cálculo e Geometria Analítica I-A',6,1,[]],
+  ['ARQ03318','Desenho Técnico I-A',4,1,[]],
+  ['FIS01181','Física I-C',6,1,[]],
+  ['ARQ03317','Geometria Descritiva II-A',2,1,[]],
+  ['EEN99001','Introdução à Engenharia de Energia',2,1,[]],
+  ['QUI01009','Química Fundamental A',4,1,[]],
+  ['MAT01355','Álgebra Linear I-A',4,2,['MAT01353']],
+  ['MAT01354','Cálculo e Geometria Analítica II-A',6,2,['MAT01353']],
+  ['ARQ03319','Desenho Técnico II-A',4,2,['ARQ03317','ARQ03318']],
+  ['FIS01183','Física III-C',6,2,['FIS01181','MAT01353']],
+  ['INF01040','Introdução à Programação',4,2,['MAT01353']],
+  ['EEN99015','Projeto Integrador em Engenharia de Energia I',8,2,['EEN99001']],
+  ['MAT01167','Equações Diferenciais II',6,3,['MAT01354','MAT01355']],
+  ['ENG09004','Estatística para a Engenharia',4,3,['MAT01353']],
+  ['FIS01182','Física Geral - Eletromagnetismo',6,3,['FIS01181','MAT01354']],
+  ['ENG03041','Mecânica Aplicada I',4,3,['FIS01181','MAT01353']],
+  ['ENG03367','Termodinâmica A',6,3,['FIS01183']],
+  ['MAT01169','Cálculo Numérico',6,4,['INF01040','MAT01167']],
+  ['ENG10001','Circuitos Elétricos I-C',4,4,['FIS01182','MAT01167']],
+  ['ADM01135','Engenharia Econômica e Avaliações',2,4,[],62],
+  ['FIS01184','Física IV-C',6,4,['FIS01183']],
+  ['MAT01168','Matemática Aplicada II',6,4,['MAT01167']],
+  ['ENG10002','Circuitos Elétricos II-C',4,5,['ENG10001','MAT01168']],
+  ['ENG03077','Combustíveis',4,5,['ENG03367']],
+  ['ENG10003','Laboratório de Circuitos Elétricos',2,5,['ENG10001','MAT01168']],
+  ['ENG03352','Mecânica dos Fluidos A',6,5,['ENG03367','MAT01168']],
+  ['ENG10017','Sistemas e Sinais',6,5,['MAT01168']],
+  ['ENG04407','Conversão Eletromecânica de Energia I',6,6,['ENG10002','ENG10003']],
+  ['ENG03078','Fundamentos da Combustão',3,6,['ENG03077','ENG03352']],
+  ['ENG02213','Materiais Elétricos e Magnéticos',5,6,['FIS01184']],
+  ['ENG10039','Sistemas de Distribuição de Energia Elétrica',4,6,['ENG10002']],
+  ['ENG03006','Transferência de Calor e Massa',6,6,['ENG03352']],
+  ['ENG04408','Conversão Eletromecânica de Energia II',6,7,['ENG04407']],
+  ['ENG03062','Fundamentos de Engenharia Nuclear',4,7,['FIS01182','MAT01354']],
+  ['ENG03108','Medições Térmicas',4,7,['ENG03006']],
+  ['ENG10046','Princípios de Eletrônica de Potência',2,7,['ENG10017']],
+  ['EEN99016','Projeto Integrador em Engenharia de Energia II',8,7,['EEN99015','ENG03006']],
+  ['ENG10040','Sistemas de Transmissão de Energia Elétrica',4,7,['ENG04407']],
+  ['ENG10006','Análise de Sistemas Elétricos de Potência',4,8,['ENG04408','ENG10040']],
+  ['ENG03070','Energia Eólica',4,8,['ENG03352']],
+  ['ENG03072','Energia Solar Térmica',4,8,['ENG03006']],
+  ['ENG09028','Gestão Ambiental',2,8,[],165],
+  ['ENG10007','Produção de Energia Elétrica',4,8,['ENG04408','ENG10046']],
+  ['EEN99017','Projeto Integrador em Engenharia de Energia III',8,8,['EEN99016','ENG10040']],
+  ['ENG03073','Sistemas Térmicos',4,8,['ENG03006','MAT01169']],
+  ['ENG03112','Climatização II',4,9,['ENG03006']],
+  ['ENG03074','Energia Solar Fotovoltaica',4,9,['ENG03072','ENG10046']],
+  ['ENG04466','Instalações Elétricas',4,9,['ENG04408']],
+  ['ENG10008','Planejamento Energético',4,9,['ENG10006']],
+  ['EEN99014','Pré-TCC em Engenharia de Energia',2,9,[],180],
+  ['ESTAGIO','Estágio Supervisionado - Engenharia de Energia',0,10,[],160,1],
+  ['TCC','Trabalho de Conclusão de Curso - Engenharia de Energia',0,10,['EEN99014'],0,1],
+  ['ENG03055','Fundamentos de Engenharia de Segurança do Trabalho - ELE',2,10,[],120],
+  ['MED05011','Higiene e Segurança do Trabalho - A',2,10,[],120],
+];
+
+const COURSES = RAW.map(([code, name, cr, etapa, pre, min, noCode], order) => ({
+  code, name, cr, etapa, pre, min: min || 0, noCode: !!noCode, order,
+  campus: noCode ? null : VALE.has(code) ? 'vale' : 'centro',
+  offered: OFFER[code] || [1, 2],
+  hours: HOURS[code] || cr * 15,
+  classCr: CLASS_CR[code] || null,
+}));
+const BY = Object.fromEntries(COURSES.map(c => [c.code, c]));
+const ALT = ['ENG03055', 'MED05011'];
+const TOTAL_CR = 230;
+const MILESTONES = [62, 120, 160, 165, 180];
+const SEMS = ['2027/1','2027/2','2028/1','2028/2','2029/1','2029/2','2030/1'];
+
+const SLACK = {
+  MAT01167:0, FIS01182:0, ENG03041:5, ENG03367:1,
+  MAT01169:2, ENG10001:0, ADM01135:4, FIS01184:2, MAT01168:0,
+  ENG10002:0, ENG03077:2, ENG10003:0, ENG03352:1, ENG10017:1,
+  ENG04407:0, ENG03078:3, ENG02213:3, ENG10039:3, ENG03006:1,
+  ENG04408:0, ENG03062:3, ENG03108:2, ENG10046:1, EEN99016:0, ENG10040:0,
+  ENG10006:0, ENG03070:1, ENG03072:1, ENG09028:1, ENG10007:1, EEN99017:0, ENG03073:1,
+  ENG03112:0, ENG03074:0, ENG04466:0, ENG10008:0, EEN99014:0,
+  ESTAGIO:0, TCC:0, ENG03055:2, MED05011:2,
+};
+
+const DIRECT_UNLOCKS = Object.fromEntries(COURSES.map(c => [c.code, []]));
+for (const c of COURSES) for (const p of c.pre) DIRECT_UNLOCKS[p].push(c.code);
+function allUnlocks(code) {
+  const seen = new Set();
+  const stack = [...DIRECT_UNLOCKS[code]];
+  while (stack.length) {
+    const k = stack.pop();
+    if (!seen.has(k)) { seen.add(k); stack.push(...DIRECT_UNLOCKS[k]); }
+  }
+  return [...seen].sort((a, b) => BY[a].order - BY[b].order);
+}
+
+const state = {
+  screen: 'sem',
+  cur: 0,
+  showAll: false,
+  modalStack: [], // stack of course codes for back-navigation
+  done: new Set(COURSES.filter(c => c.etapa <= 2).map(c => c.code).concat('ENG09004')),
+  plan: {
+    '2027/1': ['MAT01167','FIS01182','ENG03041','ENG03367'],
+    '2027/2': ['MAT01169','ENG10001','ADM01135','FIS01184','MAT01168','ENG10003'],
+    '2028/1': ['ENG10002','ENG03077','ENG03352','ENG10017','ENG03062'],
+    '2028/2': ['ENG04407','ENG03078','ENG02213','ENG10039','ENG03006','ENG03055'],
+    '2029/1': ['ENG04408','ENG03108','ENG10046','EEN99016','ENG10040'],
+    '2029/2': ['ENG10006','ENG03072','ENG09028','ENG10007','EEN99017','ENG03073','EEN99014'],
+    '2030/1': ['ENG03070','ENG03112','ENG03074','ENG04466','ENG10008','ESTAGIO','TCC'],
+  },
+};
+
+const isDone = code => state.done.has(code);
+function semOf(code) {
+  for (let i = 0; i < SEMS.length; i++) if (state.plan[SEMS[i]].includes(code)) return i;
+  return -1;
+}
+function haveBy(code, i) {
+  if (isDone(code)) return true;
+  const j = semOf(code);
+  return j >= 0 && j < i;
+}
+function doneCredits() {
+  let sum = 0, seg = false;
+  for (const c of COURSES) {
+    if (!isDone(c.code)) continue;
+    if (ALT.includes(c.code)) { if (seg) continue; seg = true; }
+    sum += c.cr;
+  }
+  return sum;
+}
+function creditsBefore(i) {
+  let sum = 0, seg = false;
+  for (const c of COURSES) {
+    if (!haveBy(c.code, i)) continue;
+    if (ALT.includes(c.code)) { if (seg) continue; seg = true; }
+    sum += c.cr;
+  }
+  return sum;
+}
+function creditsIn(i) { return state.plan[SEMS[i]].reduce((a, k) => a + BY[k].cr, 0); }
+function altSuperseded(code) {
+  if (!ALT.includes(code)) return false;
+  const other = ALT.find(x => x !== code);
+  return isDone(other) || semOf(other) >= 0;
+}
+function checkCourse(code, i) {
+  const c = BY[code], missing = [];
+  for (const p of c.pre) {
+    if (!haveBy(p, i)) {
+      const j = semOf(p);
+      missing.push({ code: p, where: j === i ? 'same' : j > i ? SEMS[j] : null });
+    }
+  }
+  const haveCr = creditsBefore(i);
+  const credOk = haveCr >= c.min;
+  const term = +SEMS[i].slice(-1);
+  const termOk = c.offered.includes(term);
+  return { ok: !missing.length && credOk && termOk, missing, credOk, haveCr, termOk };
+}
+function reasonText(code, i, r = checkCourse(code, i)) {
+  const c = BY[code], parts = [];
+  if (r.missing.length) {
+    parts.push('Falta: ' + r.missing.map(m =>
+      BY[m.code].name + (m.where === 'same' ? ` (mesmo semestre ${SEMS[i]})` : m.where ? ` (em ${m.where})` : '')
+    ).join(', '));
+  }
+  if (!r.credOk) parts.push(`Precisa de ${c.min} créditos (você terá ${r.haveCr})`);
+  if (!r.termOk) parts.push(`Só oferecida em semestres /${c.offered[0]}`);
+  return parts.join(' · ');
+}
+function etapaAfter(i) {
+  const comp = code => isDone(code) || (semOf(code) >= 0 && semOf(code) <= i);
+  for (let e = 1; e <= 10; e++) {
+    for (const c of COURSES.filter(x => x.etapa === e)) {
+      if (ALT.includes(c.code)) { if (!ALT.some(comp)) return e; }
+      else if (!comp(c.code)) return e;
+    }
+  }
+  return 11;
+}
+function allWarnings() {
+  const out = [];
+  SEMS.forEach((sem, i) => {
+    for (const code of state.plan[sem]) {
+      const r = checkCourse(code, i);
+      if (!r.ok) out.push({ code, sem, idx: i, r });
+    }
+  });
+  return out;
+}
+function campusSplit(i) {
+  let vale = 0, centro = 0;
+  for (const code of state.plan[SEMS[i]]) {
+    if (BY[code].campus === 'vale') vale++;
+    else if (BY[code].campus === 'centro') centro++;
+  }
+  return { vale, centro };
+}
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
+}
+
+let toastTimer;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 1900);
+}
+
+function slackBadge(code) {
+  const s = SLACK[code] ?? 2;
+  if (s === 0) return `<span class="chip crit">⚡ Crítica</span>`;
+  return `<span class="chip slack">◷ pode adiar ${s} sem.</span>`;
+}
+function campusBadge(campus) {
+  if (!campus) return `<span class="chip">Sem campus</span>`;
+  return campus === 'vale'
+    ? `<span class="chip camp-v">[V] Vale</span>`
+    : `<span class="chip camp-c">[C] Centro</span>`;
+}
+
+// Render: Semester View (grouped sections + bottom thumb dock)
+function renderSemester() {
+  const i = state.cur;
+  const sem = SEMS[i];
+  const planned = state.plan[sem];
+  const cr = creditsIn(i);
+  const etBefore = etapaAfter(i - 1);
+  const etAfter = etapaAfter(i);
+  const etRose = etAfter > etBefore;
+  const { vale, centro } = campusSplit(i);
+  const warns = allWarnings();
+  const hereW = warns.filter(w => w.idx === i);
+  const otherW = warns.filter(w => w.idx !== i);
+
+  const inSem = [];
+  const avail = [];
+  const locked = [];
+
+  for (const c of COURSES) {
+    if (isDone(c.code)) continue;
+    if (altSuperseded(c.code) && !planned.includes(c.code)) continue;
+    const isHere = planned.includes(c.code);
+    const otherIdx = semOf(c.code);
+    const r = checkCourse(c.code, i);
+    if (isHere) {
+      inSem.push({ c, kind: r.ok ? 'planned' : 'warn', r });
+    } else if (r.ok) {
+      avail.push({ c, kind: otherIdx > i ? 'avail-later' : 'avail', r, otherSem: otherIdx >= 0 ? SEMS[otherIdx] : null });
+    } else if (otherIdx === -1 || otherIdx > i) {
+      locked.push({ c, kind: 'locked', r, otherSem: otherIdx >= 0 ? SEMS[otherIdx] : null });
+    }
+  }
+  inSem.sort((a, b) => (a.kind === 'warn' ? -1 : 1) - (b.kind === 'warn' ? -1 : 1) || a.c.order - b.c.order);
+
+  function cardHtml(item) {
+    const { c, kind, r, otherSem } = item;
+    const cls = kind === 'planned' ? 'is-planned'
+      : kind === 'warn' ? 'is-warn'
+      : kind === 'locked' ? 'is-locked'
+      : '';
+    const crTxt = c.cr > 0 ? `${c.cr} cr.` : `${c.hours}h`;
+
+    const stateChip = kind === 'planned' ? `<span class="chip state-plan">✓ No plano</span>`
+      : kind === 'warn' ? `<span class="chip state-warn">⚠ Aviso</span>`
+      : kind === 'locked' ? `<span class="chip state-lock">🔒 Bloqueada</span>`
+      : kind === 'avail-later' ? `<span class="chip state-later">→ Em ${otherSem}</span>`
+      : '';
+
+    const actIcon = kind === 'planned'
+      ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>`
+      : kind === 'warn'
+      ? `<span class="mono" style="font-size:13px;font-weight:700">!</span>`
+      : kind === 'locked'
+      ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`
+      : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`;
+
+    let reason = '';
+    if (kind === 'locked') {
+      reason = `<div class="cc-reason"><span>🔒</span><span>${esc(reasonText(c.code, i, r))}</span></div>`;
+    } else if (kind === 'warn') {
+      const nextIdx = Math.min(i + 1, SEMS.length - 1);
+      reason = `<div class="cc-reason">
+        <div><strong>⚠ Conflito:</strong> ${esc(reasonText(c.code, i, r))}</div>
+        ${nextIdx > i ? `<button class="fix-pill" data-act="move-course" data-code="${c.code}" data-from="${i}" data-to="${nextIdx}">Mover para ${SEMS[nextIdx]} →</button>` : ''}
+      </div>`;
+    }
+
+    const inner = `<div class="ccard-row">
+      <div class="ccard-main" role="button" tabindex="0" data-act="open-course" data-code="${c.code}">
+        <div class="cc-top">
+          <div class="cc-name">${esc(c.name)}</div>
+          ${stateChip}
+        </div>
+        <div class="cc-tags">
+          <span class="chip">${crTxt}</span>
+          <span class="chip">Etapa ${c.etapa}</span>
+          ${campusBadge(c.campus)}
+          ${slackBadge(c.code)}
+        </div>
+        ${reason}
+      </div>
+      <button class="cc-act" ${kind === 'locked' ? 'disabled' : `data-act="toggle-plan" data-code="${c.code}"`}
+        aria-label="${kind === 'planned' || kind === 'warn' ? 'Remover' : 'Adicionar'} ${esc(c.name)}">
+        <span class="act-box">${actIcon}</span>
+      </button>
+    </div>`;
+
+    return `<article class="ccard ${cls}">${kind === 'warn' ? '<div class="hazard-top"></div>' : ''}${inner}</article>`;
+  }
+
+  let warnBanner = '';
+  if (hereW.length) {
+    warnBanner = `<button class="warn-strip" data-act="go" data-screen="warn">
+      <span class="warn-icon">⚠</span>
+      <span class="msg">${hereW.length} ${hereW.length === 1 ? 'disciplina' : 'disciplinas'} com pré-requisito pendente em ${sem}.</span>
+      <span class="cta">Revisar →</span>
+    </button>`;
+  } else if (otherW.length) {
+    const w0 = otherW[0];
+    warnBanner = `<button class="warn-strip" data-act="jump-sem" data-idx="${w0.idx}">
+      <span class="warn-icon">⚠</span>
+      <span class="msg">${otherW.length} aviso em ${w0.sem}: ${esc(BY[w0.code].name)}.</span>
+      <span class="cta">Ir →</span>
+    </button>`;
+  }
+
+  const campusTxt = vale && centro ? `${vale} Vale · ${centro} Centro`
+    : vale ? `${vale} no Vale`
+    : centro ? `${centro} no Centro`
+    : 'Nenhum';
+
+  return `
+    <div class="sem-banner">
+      <div class="sem-title">${sem} <span class="sem-pos">(${i + 1}/${SEMS.length})</span></div>
+      <span class="mono" style="font-size:11px;color:var(--mute)">${planned.length} disc.</span>
+    </div>
+
+    <section class="telem-grid" aria-label="Resumo do semestre">
+      <div class="telem-tile">
+        <div class="t-k">Créditos</div>
+        <div class="t-v">${cr} <span style="font-size:12px;color:var(--mute)">cr.</span></div>
+        <div class="load-bar"><div class="load-fill" style="width:${Math.min(100, (cr / 28) * 100)}%"></div></div>
+      </div>
+      <div class="telem-tile">
+        <div class="t-k">Ao concluir</div>
+        <div class="t-v">${etAfter > 10 ? 'Fim' : `Etapa ${etAfter}`} ${etAfter <= 10 ? `<span class="up-pill ${etRose ? '' : 'flat'}">${etRose ? '▲ +1' : '—'}</span>` : ''}</div>
+        <div class="t-sub">${etBefore <= 10 ? `Atual: E${etBefore}` : 'Concluído'}</div>
+      </div>
+      <div class="telem-tile">
+        <div class="t-k">Campus</div>
+        <div class="t-v" style="font-size:13.5px">${campusTxt}</div>
+        <div class="t-sub">Acum.: ${creditsBefore(i) + cr} cr.</div>
+      </div>
+    </section>
+
+    ${warnBanner}
+
+    <div class="sec-row">
+      <div class="sec-label">No semestre <span class="sec-cnt">${inSem.length}</span></div>
+      <span class="mono" style="font-size:10.5px;color:var(--mute)">Toque p/ ficha</span>
+    </div>
+    <div class="cards">
+      ${inSem.length ? inSem.map(cardHtml).join('') : `<div class="empty-box">Nenhuma disciplina planejada em ${sem}.</div>`}
+    </div>
+
+    <div class="sec-row">
+      <div class="sec-label">Disponíveis <span class="sec-cnt">${avail.length}</span></div>
+    </div>
+    <div class="cards">
+      ${avail.length ? avail.map(cardHtml).join('') : `<div class="empty-box">Todas as disponíveis já estão no semestre.</div>`}
+    </div>
+
+    ${state.showAll ? `
+      <div class="sec-row">
+        <div class="sec-label">Bloqueadas <span class="sec-cnt">${locked.length}</span></div>
+      </div>
+      <div class="cards">${locked.map(cardHtml).join('')}</div>
+    ` : ''}
+
+    <p class="foot-note">Use a barra inferior para trocar de semestre com o polegar ou revelar as ${locked.length} bloqueadas.</p>
+  `;
+}
+
+// Render: Overview (Kanban columns with load sparkbars)
+function renderOverview() {
+  const warns = allWarnings();
+  const gradSem = SEMS[SEMS.length - 1];
+  const avg = (SEMS.reduce((a, _, idx) => a + creditsIn(idx), 0) / SEMS.length).toFixed(1).replace('.', ',');
+
+  const cols = SEMS.map((sem, idx) => {
+    const codes = state.plan[sem];
+    const cr = creditsIn(idx);
+    const et = etapaAfter(idx);
+    const { vale, centro } = campusSplit(idx);
+    const colW = warns.filter(w => w.idx === idx);
+
+    const items = codes.map(code => {
+      const c = BY[code];
+      const w = colW.some(x => x.code === code);
+      const crit = (SLACK[code] ?? 2) === 0;
+      return `<button class="k-item ${w ? 'warn' : crit ? 'crit' : ''}" data-act="open-course" data-code="${code}">
+        <div class="nm">${esc(c.name)}</div>
+        <div class="mt">
+          <span>${c.cr > 0 ? `${c.cr} cr.` : `${c.hours}h`}</span>
+          <span>E${c.etapa}</span>
+          ${c.campus ? `<span>${c.campus === 'vale' ? '[V]' : '[C]'}</span>` : ''}
+          ${w ? `<span style="color:var(--amber);font-weight:700">⚠ Aviso</span>` : crit ? `<span style="color:var(--coral);font-weight:700">⚡ Crítica</span>` : ''}
+        </div>
+      </button>`;
+    }).join('');
+
+    return `<section class="k-col ${colW.length ? 'has-warn' : ''}">
+      <button class="k-hd" data-act="jump-sem" data-idx="${idx}">
+        <div class="k-hd-top">
+          <span class="k-sem">${sem}</span>
+          <span class="k-cr">${cr} cr.</span>
+        </div>
+        <div class="load-bar"><div class="load-fill" style="width:${Math.min(100, (cr / 28) * 100)}%"></div></div>
+        <div class="k-meta">
+          <span>Ao concluir: ${et > 10 ? 'Fim' : `etapa ${et}`}</span>
+          <span>${vale}V · ${centro}C</span>
+        </div>
+        ${colW.length ? `<div style="margin-top:6px;font:700 10.5px/1 var(--mono);color:var(--amber)">⚠ ${colW.length} aviso · abrir</div>` : ''}
+      </button>
+      <div class="k-list">${items || `<div class="empty-box">Vazio</div>`}</div>
+    </section>`;
+  }).join('');
+
+  return `
+    <div class="ov-bar">
+      <div>
+        <div class="t-k">Formatura estimada</div>
+        <div class="disp" style="font-size:21px;font-weight:700;margin-top:2px">${gradSem} <span style="font-size:13px;color:var(--mute)">(${SEMS.length} sem.)</span></div>
+      </div>
+      <div style="text-align:right">
+        <div class="t-k">Média</div>
+        <div class="mono" style="font-size:13px;font-weight:700;color:var(--cyan);margin-top:3px">${avg} cr./sem.</div>
+      </div>
+    </div>
+
+    <div class="ov-scroll">
+      ${cols}
+      <section class="k-col grad">
+        <div>
+          <span class="chip" style="background:var(--emerald-soft);border-color:var(--emerald);color:var(--emerald)">✓ Conclusão</span>
+          <div class="disp" style="font-size:36px;font-weight:700;margin-top:10px;line-height:1">${gradSem}</div>
+          <p style="font-size:13px;color:var(--ink-2);margin-top:8px">Todas as disciplinas obrigatórias de Engenharia de Energia concluídas.</p>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px">
+            <div class="fs-spec"><div class="k">Semestres</div><div class="v">${SEMS.length}</div></div>
+            <div class="fs-spec"><div class="k">Créditos</div><div class="v">${TOTAL_CR}</div></div>
+          </div>
+        </div>
+        <div class="grad-note">
+          <strong>Atenção:</strong> esta estimativa considera <strong>apenas disciplinas obrigatórias</strong>. Eletivas ficam fora da conta.
+        </div>
+      </section>
+    </div>
+
+    <p class="foot-note">Role lateralmente para ver todos os semestres. Toque no cabeçalho de qualquer coluna para editar.</p>
+  `;
+}
+
+// Render: Done Courses (2-column compact tile grid)
+function renderDone() {
+  const dc = doneCredits();
+  const pct = Math.min(100, Math.round((dc / TOTAL_CR) * 100));
+  const curEt = etapaAfter(-1);
+
+  const ms = MILESTONES.map(m => `<span class="ms ${dc >= m ? 'hit' : ''}">${dc >= m ? '✓' : '○'} ${m} cr.</span>`).join('');
+
+  let html = '';
+  for (let e = 1; e <= 10; e++) {
+    const list = COURSES.filter(c => c.etapa === e);
+    const cnt = list.filter(c => isDone(c.code)).length;
+    const allDone = e === 10
+      ? list.filter(c => !ALT.includes(c.code)).every(c => isDone(c.code)) && ALT.some(c => isDone(c))
+      : cnt === list.length;
+    const etCr = list.reduce((a, c) => a + (c.code === 'MED05011' ? 0 : c.cr), 0);
+
+    const tiles = list.map(c => {
+      const dn = isDone(c.code);
+      const isAlt = ALT.includes(c.code);
+      return `<div class="dtile ${dn ? 'is-done' : ''}" role="button" tabindex="0" data-act="toggle-done" data-code="${c.code}">
+        <div class="dtile-top">
+          <div class="dtile-nm">${esc(c.name)}</div>
+          <span class="dtile-chk">${dn ? '✓' : ''}</span>
+        </div>
+        <div class="dtile-ft">
+          <span>${c.cr > 0 ? `${c.cr} cr.` : `${c.hours}h`}${c.campus ? ` · ${c.campus === 'vale' ? 'V' : 'C'}` : ''}${isAlt ? ' · alt.' : ''}</span>
+          <button class="dtile-info" data-act="open-course" data-code="${c.code}" aria-label="Ficha de ${esc(c.name)}">i</button>
+        </div>
+      </div>`;
+    }).join('');
+
+    html += `<section class="et-block">
+      <div class="et-bar">
+        <div class="et-title">Etapa ${e} <span class="et-sub">${cnt}/${list.length} · ${etCr} cr.</span></div>
+        <button class="et-all ${allDone ? 'done' : ''}" data-act="toggle-etapa" data-etapa="${e}">
+          ${allDone ? '✓ Etapa feita' : 'Marcar etapa inteira'}
+        </button>
+      </div>
+      <div class="tile-grid">${tiles}</div>
+    </section>`;
+  }
+
+  return `
+    <section class="done-hero">
+      <div class="done-hd">
+        <div>
+          <div class="t-k">Créditos concluídos</div>
+          <div class="done-num">${dc} <small>/ ${TOTAL_CR} cr. (${pct}%)</small></div>
+        </div>
+        <span class="chip" style="border-color:var(--cyan);color:var(--cyan)">${curEt > 10 ? 'Concluído' : `Etapa ${curEt}`}</span>
+      </div>
+      <div class="load-bar" style="height:8px;margin-top:10px"><div class="load-fill" style="width:${pct}%;background:var(--emerald)"></div></div>
+      <div class="ms-row">${ms}</div>
+    </section>
+    ${html}
+  `;
+}
+
+// Render: Plan Warnings
+function renderWarnings() {
+  const warns = allWarnings();
+  if (!warns.length) {
+    return `
+      <div class="inc-head ok">
+        <div class="disp" style="font-size:17px;font-weight:700;color:var(--emerald)">✓ Nenhum conflito detectado</div>
+        <p style="font-size:13px;color:var(--ink-2);margin-top:5px">Todas as disciplinas do <strong>Plano principal</strong> respeitam pré-requisitos, créditos mínimos e semestre de oferta.</p>
+      </div>
+      <p class="foot-note">Experimente remover <strong>Equações Diferenciais II</strong> de 2027/1 ou desmarcar algo em <strong>Feitas</strong> para ver os avisos reagirem ao vivo.</p>
+    `;
+  }
+
+  const cards = warns.map(w => {
+    const c = BY[w.code];
+    const nextIdx = Math.min(w.idx + 1, SEMS.length - 1);
+    return `<article class="inc-card">
+      <div class="hazard-top"></div>
+      <div class="inc-body">
+        <div class="cc-top">
+          <div class="cc-name">${esc(c.name)}</div>
+          <span class="chip state-warn">⚠ ${w.sem}</span>
+        </div>
+        <div class="cc-tags">
+          <span class="chip">${c.cr > 0 ? `${c.cr} cr.` : `${c.hours}h`}</span>
+          <span class="chip">Etapa ${c.etapa}</span>
+          ${campusBadge(c.campus)}
+        </div>
+        <div class="cause-flow">
+          <div style="color:var(--amber);font-weight:700">MOTIVO DO AVISO</div>
+          <div style="margin-top:3px">${esc(reasonText(w.code, w.idx, w.r))}</div>
+        </div>
+        <div class="inc-btns">
+          ${nextIdx > w.idx ? `<button class="b-primary" data-act="move-course" data-code="${w.code}" data-from="${w.idx}" data-to="${nextIdx}">Mover para ${SEMS[nextIdx]}</button>` : ''}
+          <button class="b-ghost" data-act="jump-sem" data-idx="${w.idx}">Abrir ${w.sem}</button>
+          <button class="b-ghost" data-act="open-course" data-code="${w.code}">Ficha completa</button>
+        </div>
+      </div>
+    </article>`;
+  }).join('');
+
+  return `
+    <div class="inc-head">
+      <div class="disp" style="font-size:17px;font-weight:700;color:var(--amber)">⚠ ${warns.length} ${warns.length === 1 ? 'aviso no plano' : 'avisos no plano'}</div>
+      <p style="font-size:13px;color:var(--ink-2);margin-top:5px">Disciplinas com pré-requisitos pendentes ficam sinalizadas até você ajustá-las. O app nunca remove nada silenciosamente.</p>
+    </div>
+    ${cards}
+  `;
+}
+
+// Render: Bottom Thumb Dock (visible on Semester screen)
+function renderDock() {
+  const dock = document.getElementById('thumb-dock');
+  if (state.screen !== 'sem') {
+    dock.style.display = 'none';
+    return;
+  }
+  dock.style.display = 'flex';
+  const i = state.cur;
+  dock.innerHTML = `
+    <div class="dock-nav">
+      <button class="dock-btn" data-act="step-sem" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Semestre anterior">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <div class="dock-sem">
+        ${SEMS[i]}
+        <small>Sem. ${i + 1}/${SEMS.length}</small>
+      </div>
+      <button class="dock-btn" data-act="step-sem" data-dir="1" ${i === SEMS.length - 1 ? 'disabled' : ''} aria-label="Próximo semestre">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+    </div>
+    <button class="dock-toggle" data-act="toggle-all" aria-pressed="${state.showAll}">
+      <span class="dot-ind"></span>
+      <span>Mostrar todas</span>
+    </button>
+  `;
+}
+
+// Render: Full-Screen Course Detail Modal
+function renderModal() {
+  const wrap = document.getElementById('modal-fs');
+  const shell = document.getElementById('modal-shell');
+  if (!state.modalStack.length) {
+    wrap.classList.remove('open');
+    wrap.setAttribute('aria-hidden', 'true');
+    return;
+  }
+  const code = state.modalStack[state.modalStack.length - 1];
+  const c = BY[code];
+  const i = state.cur;
+  const pIdx = semOf(code);
+  const done = isDone(code);
+  const checkIdx = pIdx >= 0 ? pIdx : i;
+  const r = checkCourse(code, checkIdx);
+  const isWarn = !done && pIdx >= 0 && !r.ok;
+  const slack = SLACK[code] ?? 2;
+  const isCrit = !done && slack === 0;
+
+  let statusChip = '';
+  if (done) statusChip = `<span class="chip" style="background:var(--emerald-soft);border-color:var(--emerald);color:var(--emerald)">✓ Concluída</span>`;
+  else if (isWarn) statusChip = `<span class="chip state-warn">⚠ Aviso em ${SEMS[pIdx]}</span>`;
+  else if (pIdx >= 0) statusChip = `<span class="chip state-plan">✓ Planejada · ${SEMS[pIdx]}</span>`;
+  else if (r.ok) statusChip = `<span class="chip" style="border-color:var(--cyan);color:var(--cyan)">+ Disponível em ${SEMS[i]}</span>`;
+  else statusChip = `<span class="chip state-lock">🔒 Bloqueada em ${SEMS[i]}</span>`;
+
+  const crVal = c.cr > 0 ? `${c.cr} cr.${c.classCr ? ` (${c.classCr} aula)` : ''}` : `0 cr. (${c.hours}h)`;
+  const offerVal = c.offered.length === 2 ? 'Todo semestre' : `Apenas /${c.offered[0]}`;
+  const slackExplain = done
+    ? 'Disciplina já concluída — não afeta mais o prazo de formatura.'
+    : isCrit
+    ? 'Crítica: atrasar esta disciplina atrasa a formatura em pelo menos 1 semestre.'
+    : `Pode adiar ${slack} ${slack === 1 ? 'semestre' : 'semestres'} sem atrasar a formatura.`;
+
+  const bars = Array.from({ length: 6 }, (_, idx) => `<i class="${!done && !isCrit && idx < Math.min(slack, 6) ? 'on' : ''}"></i>`).join('');
+
+  const preRows = [];
+  for (const p of c.pre) {
+    const pc = BY[p];
+    const pDone = isDone(p);
+    const pSem = semOf(p);
+    let st;
+    if (pDone) st = `<span class="chip" style="background:var(--emerald-soft);border-color:var(--emerald);color:var(--emerald)">✓ Feita</span>`;
+    else if (pSem >= 0 && pSem < checkIdx) st = `<span class="chip state-later">● ${SEMS[pSem]}</span>`;
+    else if (pSem === checkIdx) st = `<span class="chip state-warn">⚠ Em ${SEMS[pSem]}</span>`;
+    else st = `<span class="chip crit">✕ Falta</span>`;
+    preRows.push(`<button class="dep-row" data-act="open-course" data-code="${p}"><span class="nm">${esc(pc.name)}</span>${st}</button>`);
+  }
+  if (c.min > 0) {
+    const have = creditsBefore(checkIdx);
+    const ok = have >= c.min;
+    preRows.push(`<div class="dep-row"><span class="nm">Mínimo de ${c.min} créditos obrigatórios</span><span class="chip ${ok ? '' : 'crit'}" ${ok ? 'style="background:var(--emerald-soft);border-color:var(--emerald);color:var(--emerald)"' : ''}>${ok ? '✓' : '✕'} ${have}/${c.min}</span></div>`);
+  }
+
+  const direct = DIRECT_UNLOCKS[code];
+  const allU = allUnlocks(code);
+  const indirect = allU.length - direct.length;
+  const unlockRows = direct.map(u => {
+    const uc = BY[u];
+    const uSem = semOf(u);
+    const st = isDone(u) ? `<span class="chip" style="color:var(--emerald);border-color:var(--emerald)">✓ Feita</span>`
+      : uSem >= 0 ? `<span class="chip state-later">${SEMS[uSem]}</span>`
+      : `<span class="chip">Etapa ${uc.etapa}</span>`;
+    return `<button class="dep-row" data-act="open-course" data-code="${u}"><span class="nm">${esc(uc.name)}</span>${st}</button>`;
+  }).join('');
+
+  let cta = '';
+  if (done) {
+    cta = `<button class="fs-cta danger" data-act="toggle-done" data-code="${code}">Desmarcar como feita</button>`;
+  } else if (isWarn && pIdx < SEMS.length - 1) {
+    cta = `<button class="fs-cta warn" data-act="move-course" data-code="${code}" data-from="${pIdx}" data-to="${pIdx + 1}">Mover para ${SEMS[pIdx + 1]}</button>
+           <button class="fs-cta danger" style="flex:0 0 auto;padding:13px 14px" data-act="remove-at" data-code="${code}" data-idx="${pIdx}">Remover</button>`;
+  } else if (pIdx === i) {
+    cta = `<button class="fs-cta danger" data-act="toggle-plan" data-code="${code}">Remover de ${SEMS[i]}</button>`;
+  } else if (checkCourse(code, i).ok) {
+    cta = `<button class="fs-cta" data-act="toggle-plan" data-code="${code}">Planejar em ${SEMS[i]}</button>`;
+  } else {
+    cta = `<button class="fs-cta" disabled>Bloqueada para ${SEMS[i]}</button>`;
+  }
+
+  shell.innerHTML = `
+    <div class="fs-top">
+      <button class="back-btn" data-act="close-course">← ${state.modalStack.length > 1 ? 'Anterior' : 'Voltar'}</button>
+      <span class="mono" style="font-size:11.5px;color:var(--mute)">${!c.noCode ? c.code : 'Sem código oficial'}</span>
+    </div>
+    <div class="fs-body">
+      <div>${statusChip}</div>
+      <h2 class="fs-title">${esc(c.name)}</h2>
+
+      <div class="fs-grid">
+        <div class="fs-spec"><div class="k">Créditos</div><div class="v">${crVal}</div></div>
+        <div class="fs-spec"><div class="k">Etapa oficial</div><div class="v">${c.etapa}ª etapa</div></div>
+        <div class="fs-spec"><div class="k">Campus</div><div class="v">${c.campus ? (c.campus === 'vale' ? 'Vale [V]' : 'Centro [C]') : 'Não se aplica'}</div></div>
+        <div class="fs-spec"><div class="k">Oferta</div><div class="v">${offerVal}</div></div>
+      </div>
+
+      ${isWarn ? `<div class="cc-reason" style="margin-top:12px;background:var(--amber-soft);border:1.5px dashed var(--amber);color:var(--ink)">
+        <div><strong>⚠ Aviso em ${SEMS[pIdx]}:</strong> ${esc(reasonText(code, pIdx, r))}</div>
+      </div>` : ''}
+
+      <div class="slack-meter-card ${done ? 'done' : isCrit ? 'crit' : ''}">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span class="mono" style="font-size:11px;font-weight:700;text-transform:uppercase;color:${done ? 'var(--emerald)' : isCrit ? 'var(--coral)' : 'var(--cyan)'}">
+            ${done ? '✓ Concluída' : isCrit ? '⚡ Crítica · Folga 0' : `◷ Folga de ${slack} ${slack === 1 ? 'semestre' : 'semestres'}`}
+          </span>
+          <span class="mono" style="font-size:10.5px;color:var(--mute)">${done ? 'OK' : `${slack}/6`}</span>
+        </div>
+        <div class="meter-bars ${done ? 'done' : isCrit ? 'crit' : ''}">${bars}</div>
+        <p style="font-size:13px;color:var(--ink-2)">${slackExplain}</p>
+      </div>
+
+      <div class="dep-group">
+        <h4>Pré-requisitos (${preRows.length})</h4>
+        <div class="dep-cards">
+          ${preRows.length ? preRows.join('') : `<div class="empty-box">Nenhum pré-requisito.</div>`}
+        </div>
+      </div>
+
+      <div class="dep-group">
+        <h4>O que libera (${direct.length} diretas${indirect > 0 ? ` · +${indirect} na cadeia` : ''})</h4>
+        <div class="dep-cards">
+          ${unlockRows || `<div class="empty-box">Não desbloqueia outras disciplinas obrigatórias.</div>`}
+        </div>
+      </div>
+    </div>
+    <div class="fs-ft">${cta}</div>
+  `;
+  wrap.classList.add('open');
+  wrap.setAttribute('aria-hidden', 'false');
+}
+
+function render() {
+  document.getElementById('hdr-cr').textContent = `${doneCredits()}/${TOTAL_CR} cr.`;
+  const warns = allWarnings();
+  const wb = document.getElementById('nav-wbadge');
+  wb.textContent = warns.length;
+  wb.hidden = warns.length === 0;
+
+  document.querySelectorAll('.seg-nav button').forEach(b => {
+    b.setAttribute('aria-current', b.dataset.screen === state.screen ? 'page' : 'false');
+  });
+
+  const view = document.getElementById('view');
+  if (state.screen === 'sem') view.innerHTML = renderSemester();
+  else if (state.screen === 'ov') view.innerHTML = renderOverview();
+  else if (state.screen === 'done') view.innerHTML = renderDone();
+  else if (state.screen === 'warn') view.innerHTML = renderWarnings();
+
+  renderDock();
+  renderModal();
+}
+
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act;
+
+  if (act === 'toggle-theme') {
+    const root = document.documentElement;
+    const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    root.dataset.theme = next;
+    document.getElementById('theme-btn').textContent = next === 'dark' ? '☀' : '☾';
+  } else if (act === 'go') {
+    state.screen = el.dataset.screen;
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    render();
+  } else if (act === 'step-sem') {
+    const next = state.cur + Number(el.dataset.dir);
+    if (next >= 0 && next < SEMS.length) { state.cur = next; render(); }
+  } else if (act === 'jump-sem') {
+    state.cur = Number(el.dataset.idx);
+    state.screen = 'sem';
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    render();
+  } else if (act === 'toggle-all') {
+    state.showAll = !state.showAll;
+    render();
+  } else if (act === 'toggle-plan') {
+    e.stopPropagation();
+    const code = el.dataset.code;
+    const sem = SEMS[state.cur];
+    const idx = state.plan[sem].indexOf(code);
+    if (idx >= 0) {
+      state.plan[sem].splice(idx, 1);
+      showToast(`Removida de ${sem}`);
+    } else {
+      SEMS.forEach(s => { const k = state.plan[s].indexOf(code); if (k >= 0) state.plan[s].splice(k, 1); });
+      state.plan[sem].push(code);
+      showToast(`Adicionada em ${sem}`);
+    }
+    render();
+  } else if (act === 'remove-at') {
+    const code = el.dataset.code;
+    const sem = SEMS[Number(el.dataset.idx)];
+    const k = state.plan[sem].indexOf(code);
+    if (k >= 0) state.plan[sem].splice(k, 1);
+    showToast(`Removida de ${sem}`);
+    render();
+  } else if (act === 'move-course') {
+    e.stopPropagation();
+    const code = el.dataset.code;
+    const from = SEMS[Number(el.dataset.from)];
+    const to = SEMS[Number(el.dataset.to)];
+    const k = state.plan[from].indexOf(code);
+    if (k >= 0) state.plan[from].splice(k, 1);
+    if (!state.plan[to].includes(code)) state.plan[to].push(code);
+    showToast(`Movida para ${to}`);
+    render();
+  } else if (act === 'toggle-done') {
+    const code = el.dataset.code;
+    if (state.done.has(code)) {
+      state.done.delete(code);
+      showToast('Desmarcada como feita');
+    } else {
+      state.done.add(code);
+      SEMS.forEach(s => { const k = state.plan[s].indexOf(code); if (k >= 0) state.plan[s].splice(k, 1); });
+      showToast('Marcada como feita');
+    }
+    render();
+  } else if (act === 'toggle-etapa') {
+    const et = Number(el.dataset.etapa);
+    const list = COURSES.filter(c => c.etapa === et);
+    const allDone = et === 10
+      ? list.filter(c => !ALT.includes(c.code)).every(c => isDone(c.code)) && ALT.some(c => isDone(c))
+      : list.every(c => isDone(c.code));
+    if (allDone) {
+      list.forEach(c => state.done.delete(c.code));
+      showToast(`Etapa ${et} desmarcada`);
+    } else {
+      list.forEach(c => {
+        if (c.code === 'MED05011' && state.done.has('ENG03055')) return;
+        state.done.add(c.code);
+        SEMS.forEach(s => { const k = state.plan[s].indexOf(c.code); if (k >= 0) state.plan[s].splice(k, 1); });
+      });
+      showToast(`Etapa ${et} concluída`);
+    }
+    render();
+  } else if (act === 'open-course') {
+    e.stopPropagation();
+    state.modalStack.push(el.dataset.code);
+    renderModal();
+  } else if (act === 'close-course') {
+    state.modalStack.pop();
+    renderModal();
+  }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && state.modalStack.length) {
+    state.modalStack.pop();
+    renderModal();
+  } else if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[role="button"][data-act]')) {
+    e.preventDefault();
+    e.target.click();
+  }
+});
+
+render();
+</script>
+</body>
+</html>
