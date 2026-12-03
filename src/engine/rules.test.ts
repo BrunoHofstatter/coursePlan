@@ -10,11 +10,14 @@ import {
   doneCredits,
   earliestValidSemester,
   etapaAfter,
+  latestValidSemesterBefore,
   planSummary,
   planWarnings,
   remainingCourses,
+  semesterNumber,
   semesterRows,
 } from './rules'
+import { schedule } from './autoplan'
 
 const index = indexCurriculum(energia)
 const etapas = (...es: number[]) => energia.courses.filter((c) => es.includes(c.etapa)).map((c) => c.code)
@@ -168,10 +171,28 @@ describe('planSummary', () => {
     expect(s).toMatchObject({ allDone: true, graduation: null })
   })
 
-  it('graduates in the last semester once everything is placed', () => {
+  it('graduates in the last semester once everything is placed without warnings, and hides graduation if broken', () => {
     const rest = energia.courses.map((c) => c.code).filter((c) => !DONE.includes(c) && c !== 'MED05011')
-    const s = planSummary(ctxOf([rest.slice(0, 20), rest.slice(20)]))
+    const broken = planSummary(ctxOf([rest.slice(0, 20), rest.slice(20)]))
+    expect(broken.remaining).toBe(0)
+    expect(broken.warnings).toBeGreaterThan(0)
+    expect(broken.graduation).toBeNull()
+
+    const valid = schedule(index, DONE, plan([], '2027/1'), { cap: 28 })
+    const s = planSummary(ctxOf(valid.semesters))
     expect(s.remaining).toBe(0)
-    expect(s.graduation).toBe('2027/2')
+    expect(s.warnings).toBe(0)
+    expect(s.graduation).toBe('2030/1')
+    expect(s.peakCredits).toBeGreaterThan(0)
+  })
+
+  it('finds latest valid semester before a target semester and computes semester ordinals', () => {
+    const ctx = ctxOf([[], ['MAT01168']])
+    expect(latestValidSemesterBefore(ctx, 'MAT01167', 1)).toBe(0)
+    expect(latestValidSemesterBefore(ctx, 'MAT01167', 0)).toBeNull()
+    expect(semesterNumber(undefined, '2026/2', 0)).toBe(1)
+    expect(semesterNumber('2025/1', '2026/2', 0)).toBe(4)
+    expect(semesterNumber('2025/1', '2026/2', 2)).toBe(6)
+    expect(semesterNumber('2028/1', '2026/2', 0)).toBe(1)
   })
 })

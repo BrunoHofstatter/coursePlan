@@ -80,8 +80,14 @@ describe('app data operations', () => {
     expect(pendingSemesterEnd(data, day('2026-12-31'))).toBeNull()
     expect(pendingSemesterEnd(data, day('2027-01-01'))).toEqual({
       semester: '2026/2',
+      activePlanId: 'a',
+      activePlanName: 'a',
       fromActive: ['X', 'Y'],
       fromOthers: ['W'],
+      byPlan: [
+        { id: 'a', name: 'a', courses: ['X', 'Y'] },
+        { id: 'b', name: 'b', courses: ['X', 'W'] },
+      ],
     })
   })
 

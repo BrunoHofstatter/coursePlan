@@ -99,14 +99,15 @@ check, plus, lock, zap (crítica), triangle-alert (warning), map-pin (campus), c
 
 Keep motion short and functional, and turn it off under `prefers-reduced-motion`.
 
-- Bottom sheet: slides up in 260ms, `cubic-bezier(.2,.8,.2,1)`; the scrim fades in 200ms.
+- Bottom sheet: slides up in 260ms, `cubic-bezier(.2,.8,.2,1)`; the scrim fades in 200ms. Supports drag-to-dismiss on the grab bar.
 - Switch knob, toast: 150–200ms.
-- No animation on list changes or page switches.
+- Semester swipe: tracks the finger horizontally and slides smoothly into the next/previous semester; arrow taps slide briefly in the chosen direction.
+- Subtle 150ms entrance motion on planned list changes so cards don't snap blindly under the thumb.
 
 ## Layout
 
-- **Mobile-first column:** on phones (under 700px), max width 460px, centred, 16px gutters. Leave 110px of bottom padding so the floating nav never covers content.
-- **Top bar** (not sticky): a plan picker pill on the left ("⚡ Plano principal ▾", with the bolt in a `sun` circle) and the total credits done on the right ("60 cr feitos", a `solid` pill). Total credits done is always visible (design-decisions).
+- **Mobile-first column:** on phones (under 700px), max width 460px, centred, 16px gutters. Leave `calc(110px + env(safe-area-inset-bottom))` of bottom padding so the floating nav never covers content.
+- **Top bar** (not sticky): a plan picker pill on the left (with a `Layers` icon in a `sun` circle, `"Plano principal ▾"`) and the total credits done on the right ("60 cr feitos", a `solid` pill). Total credits done is always visible (design-decisions).
 - **Bottom nav:** floating, 14px above the bottom (plus the safe area), max 428px wide, radius 26px, `nav-bg`. It has four tabs: **Semestre, Caminho, Feitas, Avisos**. The active tab is a `sun` pill with `on-sun` text. The Avisos tab shows a `hot` count badge when there are warnings.
 - **Wider screens** use two extra breakpoints. Their rules live only in `min-width` media queries at the end of `src/index.css`, so the phone layout never changes. Check any change at 375px as well as on desktop.
 - **Tablet (≥700px):** the page widens to at most 1120px, centred, with 24px gutters. The bottom nav still floats at the bottom. Two soft radial glows (`desk1` top-left, `desk2` bottom-right) sit on the background.
@@ -137,7 +138,7 @@ Every course state has a colour, a shape or icon, and a word. Use all three.
 | **Slack n > 0** | (chip) | `pri-soft` chip with a mini battery of n of 4 cells filled (4+ shows full) | "pode adiar n sem." |
 | **Planned in another semester** | (chip) | Transparent chip with a dashed `mute` border | "está em 2027/2" |
 
-In the overview, a block with a warning gets `sun` / `sun-2` diagonal stripes, an `ink` outline and a "⚠" before its name. A crítica block gets a small `hot` circle with a zap in its corner.
+In the overview, a block with a warning gets `sun` / `sun-2` diagonal stripes, an `ink` outline and a "⚠" before its name. Critical ⚡ badges are not shown on overview blocks.
 
 ## Components
 
@@ -177,89 +178,73 @@ Empty sections show a dashed placeholder card ("Nada planejado ainda. Escolha ab
 
 ### "Mostrar todas" switch
 
-A row above the lists: a `mute` hint on the left ("Toque no + para planejar") and the switch on the right. The switch is a 48×28 track: `line` when off, `pri` when on, with a white knob and the label "Mostrar todas". Use a button with `aria-pressed`.
+Sits at the bottom of the semester view, right after **Disponíveis** (and directly paired with the hidden locked count). The switch is a 48×28 track inside a ≥44px touch target: `line` when off, `pri` when on, with a white knob and the label "Mostrar todas". Use a button with `aria-pressed`.
 
 ### Battery (slack)
 
-Slack is shown **from the semester being looked at**: on a course card in 2027/1 it's how many semesters the course could still slip if taken in 2027/1. It appears on planned and available cards (not locked ones), in the course sheet's Folga card, and as the `hot` zap marker on crítica blocks in Caminho. Above 4 it reads "pode adiar 4+ sem.". When the plan isn't complete, the Folga card says slack is measured as if the rest were filled in by the auto-plan.
-
+Slack is shown **from the semester being looked at**: on a course card in 2027/1 it's how many semesters the course could still slip if taken in 2027/1. It appears on planned and available cards (not locked ones) and in the course sheet's Folga card. Values above 4 read "pode adiar 4+ sem."; viewing a course past its latest semester shows an orange-red "atrasa N sem." state instead of "Crítica". When the plan isn't complete, the Folga card says slack is measured as if the rest were filled in by the auto-plan. When warnings prevent slack calculation, the Folga card explains why and links to Avisos.
 
 Four cells inside a rounded outline with a small terminal, drawn in `currentColor`. Empty cells are at 15–18% opacity.
 
 - In a chip, the battery is about 12px tall.
-- In the course sheet it's 40px tall, in `pri` (or `hot` when crítica).
+- In the course sheet it's 40px tall, in `pri` (or `hot` when crítica / atrasada).
 - Crítica shows an empty battery in the sheet and the zap chip on cards.
 
 ### Bottom sheet (course sheet)
 
-The course sheet opens from any course anywhere. It's a bottom sheet: full width up to 460px, max 90vh, scrolls inside, `bg` background, 28px top corners, over a `scrim`. A sticky grab handle (40×5, `locked-line`) sits at the top with a round close button (36px, `card`) on the right. Esc, the close button and tapping the scrim all close it. The sheet is a `dialog` with `aria-modal` and keeps focus inside while open.
+The course sheet opens from any course anywhere. It's a bottom sheet: full width up to 460px, max `90dvh`, scrolls inside (`overscroll-behavior: contain`), `bg` background, 28px top corners, over a `scrim`. A sticky grab handle (40×5, `locked-line`, supports drag-to-dismiss) sits at the top with a round close button (44px hit target, `card`) on the right. Esc, browser/phone Back, the close button, dragging down and tapping the scrim all close it. Drilling into prerequisites or unlocks maintains an in-sheet back stack (`‹ Voltar`). The sheet is a `dialog` with `aria-modal` and keeps focus inside while open.
 
 Contents, top to bottom:
 
 1. **Code**, 12px / 700 `mute`. Omit it for Estágio and TCC; never show the internal ids `ESTAGIO` / `TCC`.
 2. **Name** in 26px Bricolage.
-3. **Four stat boxes:** Créditos, Etapa, Campus, Oferta ("sempre" or "/1"). Estágio and TCC show their hours next to the 0 credits.
-4. **Status banner:** an icon circle plus text, styled per state. Done uses `done-bg`; planned uses `pri-soft`; available uses `card` with an `ink` border; locked uses dashed `locked-bg`; warning uses `sun-soft` with a `sun` border. The text names the semester and, for locked or warning, the reason.
-5. **Folga:** a card with the big battery and the plain-words sentence: "Pode adiar 2 semestres sem atrasar a formatura." or "Crítica: atrasar atrasa a formatura." Add a short explanation under it, e.g. "Dá para empurrar até 2028/2 sem mudar a data de formatura." This card uses `hot-soft` when crítica.
-6. **Pré-requisitos "para 2027/2":** one row per requirement.
-   - Met: a `pri` circle with a check, plus where it comes from ("Feita", "No plano em 2027/1").
-   - Missing: a `hot-soft` row with an outlined `hot` circle with an x, plus "Falta · No mesmo semestre (2027/2)".
-   - Credit requirements and offering-term rules are rows too ("62 créditos obrigatórios antes · Você terá 60 em 2027/1").
-   - Rows for courses are tappable and open that course.
-7. **"O que ela libera N":** direct unlocks as `card` chips, then "E depois, em cadeia:" with smaller outlined chips. All are tappable.
-8. **CTA row:** round pill buttons, 15px / 700. Primary is `cta`, secondary is outlined in `ink`. Examples: "Planejar em 2027/1", "Tirar de 2027/2" + "Ir para 2027/2", "Editar em Feitas". A locked course shows a disabled "Bloqueada em 2027/1".
+3. **Stat boxes:** Créditos (with hours for Estágio/TCC), Etapa, Campus — plus **Oferta** ("/1" or "/2") only when not offered every semester.
+4. **Status banner (conditional):** shown only for warnings, locked, done, or planned in a different semester (hidden for normal Disponível or planned-here courses).
+5. **Pré-requisitos "para 2027/2":** one row per requirement. Tapping a prerequisite opens it at its latest valid earlier semester.
+6. **"O que ela libera N":** direct unlocks only as tappable `card` chips (no indirect chain list). Tapping opens the dependent at its earliest valid later semester.
+7. **Folga:** placed below Pré-requisitos and O que ela libera. Big battery + plain-words explanation (including late state or warnings hint).
+8. **Sticky CTA footer:** pinned to the bottom of the panel (with `env(safe-area-inset-bottom)`), including a "Mover para…" semester chip picker for planned courses, earliest-valid-semester shortcut for locked courses, and Segurança alternative swap when applicable.
 
 ### Overview ("Caminho")
 
-1. **Summary row:** three boxes for Semestres, Média ("24 cr") and **Formatura\*** (in a `solid` box).
-2. **Towers:** a horizontal scroll with scroll-snap and 128px columns. Each tower has:
-   - A header button with the semester (20px Bricolage 800) and credits. The current semester's header is filled `pri`. Tapping the header opens that semester.
-   - Blocks stacked from the bottom, 3px apart. Each block's height is `max(26px, credits × 7px)` and its colour is its etapa colour. It shows the short name and the credits. Tapping a block opens the course sheet.
+1. **Summary row:** three boxes for Semestres, Média ("24 cr") and **Formatura\*** (in a `solid` box; shows a tappable "Revisar avisos" link when the plan has warnings).
+2. **Towers:** a horizontal scroll with scroll-snap and 128px columns (scrolling the current semester into view on mount). Each tower has:
+   - A header button with the semester number (`1º sem` / `4º sem`), semester (`2026/2` in 20px Bricolage 800) and credits. The current semester's header is filled `pri`. Tapping the header opens that semester.
+   - Blocks stacked from the bottom, 3px apart. Each block's height is `max(32px, credits × 7px)` and its colour is its etapa colour. It shows the short name and the credits. Tapping a block opens the course sheet. No critical ⚡ badges.
    - A footer chip: "→ etapa 5", in `sun` when the etapa goes up.
-3. **Graduation card:** the last item in the scroll (170px, `solid`). It has a graduation-cap icon, "Formatura prevista", the semester in 34px, and **always** the note "Estimativa que conta só as disciplinas obrigatórias. Eletivas não entram na conta." If the plan is incomplete, show "Plano incompleto · faltam N" instead.
-4. **Legend** under the scroll: what height, colour, zap and stripes mean, plus the E1–E10 colour chips.
+3. **Graduation card:** the last item in the scroll (170px, `solid`). Shows "Formatura prevista" + semester (or "Revisar N avisos" when warnings exist, or "Plano incompleto · faltam N"), always with the mandatory-only footnote.
+4. **Etapa colour chips** (`E1`–`E10`) under the scroll, with no explanatory text sentence.
 
 ### Done courses ("Feitas")
 
-1. **Credits hero** (`solid`, 28px radius):
-   - "Créditos obrigatórios feitos", then "60 de 230" in Bricolage.
-   - A 14px progress bar in `sun` on translucent white, with tick marks at 62, 120, 160, 165 and 180.
-   - Under it, a 2-column grid of milestone boxes: "62 · Eng. Econômica · faltam 2". A milestone that's been reached turns `sun` and says "✓ liberado".
-2. **Lead:** "Toque em tudo o que você já passou. Vale para todos os planos e dá para mudar depois."
-3. **Per etapa:**
-   - A header with "Etapa 1" (19px Bricolage), "6 de 6 feitas", and a pill button on the right. It reads "Marcar etapa inteira" (`cta`), or "Desmarcar etapa" (outlined) when the whole etapa is done.
-   - A **2-column grid of tiles**, at least 92px tall. Each tile has a check circle, the full name, and "6 cr · MAT01353" (no code for Estágio and TCC).
-   - Done tiles use the done style and prefix "Feita ·". Not-done tiles are `card` with a `line` border and an empty `mute` circle.
-   - Etapa 10 adds "Segurança do Trabalho: basta uma das duas."
+1. **Lead** at the top: "Marque só as disciplinas em que você já passou. O que você está cursando agora entra em 2026/2."
+2. **Credits hero** (`solid`, 28px radius):
+   - "Créditos obrigatórios feitos", then "60 de 230" in Bricolage (plus a clear pending note when official credits hit 230 but Estágio/TCC remain).
+   - A 14px progress bar in `sun` (solid for done, hatched for done + plan), with no milestone ticks or milestone boxes.
+   - A handoff CTA ("Pronto, planejar 2026/2 →") right below.
+3. **Search** by course name or code, then **per etapa**:
+   - Fully completed etapas collapse into one expandable summary row (`Etapa 1 · 6 de 6 feitas ✓`).
+   - Expanded headers have "Marcar etapa inteira" (`cta`, ≥44px) or "Desmarcar etapa" (asks inline confirmation).
+   - A **2-column grid of tiles**, at least 92px tall.
 
 ### Plan warnings ("Avisos")
 
 - **Title:** "1 coisa para ajeitar" / "N coisas para ajeitar".
 - **Lead:** "Quando uma disciplina perde um pré-requisito, ela fica marcada com o motivo. Nada é apagado sem você mandar."
-- **Warning card:** `sun-soft` fill, 2px `ink` border, 24px radius, with a 12px **tape** strip at the top (135° stripes, `tape` / `sun`, 10px each). Inside it:
-  - "⚠ AVISO · 2027/2"
-  - The course name in 22px Bricolage
-  - The reason in `sun-ink`
-  - **A cause diagram:** the missing prerequisites as dashed `sun` boxes (short name + semester), then "→", then the affected course. Under it, a line like "Pré-requisitos têm que vir num semestre anterior. Em 2028/1 já dá."
-  - **Actions:** "Mover para 2028/1" (`cta`, shown only when the engine finds a valid semester) and "Ver disciplina" (outlined).
+- **Warning card:** `sun-soft` fill, 2px `ink` border, 24px radius, with a 12px **tape** strip at the top. Missing-prerequisite boxes in the cause diagram are tappable buttons, direct recovery actions (e.g. "Planejar X em 2027/1") appear when a prerequisite can be placed earlier, and credit / offering-term warnings show actionable guidance text too.
 - **No warnings:** a `pri-soft` card with a check-circle icon: "Todas as disciplinas planejadas têm os pré-requisitos em dia."
 
 ### Auto-plan sheet
 
-Opened from a **"⚡ Plano automático"** `cta` pill under the summary boxes on Caminho, with a `mute` hint beside it ("Completa o plano com as 23 que faltam."). Hidden once everything is done. It's a bottom sheet like the others.
+Opened from **"⚡ Plano automático"** on Caminho (no helper text beside it; remains accessible as **"⚡ Ajustar / recalcular"** on complete plans) and from the empty Semestre state.
 
-1. **Title and lead:** "Plano automático"; the lead says nothing the student placed will move and that choosing an option creates a new plan.
-2. **"Ajustes · salvos neste plano"** in a `formcard`. Rows (`setrow`) have a bold label, a small `ink2` explanation and the control on the right:
-   - "Créditos por semestre" with a **stepper**: two 44px round outlined buttons (−/+) around the value in 20px Bricolage.
-   - "Maximizar ordenamento" and "Créditos efetivos" with the standard switch.
-   - A `mini` button "Ajustar semestres" expands one row per semester: the label in Bricolage, a "Travar"/"Travado" `mini` toggle (`sun` fill when locked, lock icon, `aria-pressed`) and a stepper for that semester's cap, whose value is `mute` while it just follows the plan's cap.
-3. **"Opções"** (shows "calculando…" in the heading count while the cards catch up with a change). One card per option, as a button: Bricolage title, an "até N cr" chip, "Formatura **2030/1*** · 7 semestres", a one-line description, and a row of **mini bars**: one `pri` bar per semester, height ∝ credits, credits above and "E4" (etapa after it) below. With Maximizar ordenamento on, the fastest card adds a `hot` chip "+1 semestre pelo ordenamento" or a `pri-soft` chip "Ordenamento sem custo".
-4. **Preview** (tapping a card): "← Voltar às opções", the option title, then one small card per semester with credits, "→ etapa N" and the courses as chips. Courses the student had placed have a dashed border; added ones are plain. A name field (default "Plano principal · Mais rápido") and the primary "Salvar como plano novo".
-5. If the settings make the plan impossible, an `empty` card says so and suggests unlocking a semester or raising the cap.
+1. **Collapsible settings summary** at the top (so **Opções** is visible immediately on phone), expanding to: credit cap stepper, **"Último semestre só para Etapa 10"** (on by default), **"Maximizar ordenamento"**, **"Créditos efetivos"**, and **"Ajustar semestres"** (using a `Pin` icon for locked semesters). While expanded, a compact bottom bar shows the live graduation result.
+2. **Opções:** option cards with bars using the selected cap unit (noting official credits when different). When blocked by warnings, includes a direct "Ver avisos →" button.
+3. **Preview:** shows semesters (with dashed chips for manual courses), name field, **"Aplicar neste plano"** (with Undo) and **"Salvar como plano novo"**.
 
 ### Toast
 
-A short confirmation after every plan change, e.g. "Termodinâmica A no plano de 2027/1" or "Física IV no plano de 2027/1 (saiu de 2027/2)". It's a `pri` pill with `on-pri` text, 92px from the bottom, shown for about 1.8 seconds, with `role="status"`.
+A short confirmation after each change, positioned `calc(92px + env(safe-area-inset-bottom))` from the bottom. Supports an interactive **"Desfazer"** button (`pointer-events: auto`, shown ~4.5s; info-only toasts ~2.2s) and reports any newly created warnings.
 
 ## Writing
 

@@ -12,14 +12,16 @@ import { firstOpenSemester, isSemesterId } from '../engine/semesters'
  * older app keeps writing to the old key and can't overwrite newer data. Older keys are only read,
  * to migrate once, and are never written or deleted.
  */
-export const STORAGE_KEY = 'planejador-semestres:v2'
-export const LEGACY_KEYS = ['planejador-semestres']
+export const STORAGE_KEY = 'planejador-semestres:v3'
+export const LEGACY_KEYS = ['planejador-semestres:v2', 'planejador-semestres']
 /**
  * Version history:
  * 1 — done courses and plans.
  * 2 — plans may carry auto-plan `settings` (optional; a v1 plan just has none).
+ * 3 — plans may carry `autoAdded` and `settings.reserveEtapa10`; AppData may carry `entrySemester`,
+ *     `semesterEndSnoozedUntil`, `lastExportedAt`, `editsSinceExport`.
  */
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 const APP_ID = 'planejador-semestres'
 
 export interface SavedData {
@@ -31,6 +33,10 @@ export interface SavedData {
   done: string[]
   plans: Plan[]
   activePlanId: string
+  entrySemester?: string
+  semesterEndSnoozedUntil?: string
+  lastExportedAt?: string
+  editsSinceExport?: number
 }
 
 export type KeyValueStore = Pick<Storage, 'getItem' | 'setItem'>
@@ -67,16 +73,28 @@ export function toSaved(data: AppData, index: CurriculumIndex, now: Date): Saved
     done: data.done,
     plans: data.plans,
     activePlanId: data.activePlanId,
+    ...(data.entrySemester ? { entrySemester: data.entrySemester } : {}),
+    ...(data.semesterEndSnoozedUntil ? { semesterEndSnoozedUntil: data.semesterEndSnoozedUntil } : {}),
+    ...(data.lastExportedAt ? { lastExportedAt: data.lastExportedAt } : {}),
+    ...(data.editsSinceExport ? { editsSinceExport: data.editsSinceExport } : {}),
   }
 }
 
 export type ParseResult =
-  | { ok: true; data: AppData; /** Course codes that were dropped because the curriculum doesn't know them. */ dropped: string[] }
+  | {
+      ok: true
+      data: AppData
+      /** Course codes that were dropped because the curriculum doesn't know them. */
+      dropped: string[]
+      /** ISO timestamp saved inside the backup, if present. */
+      savedAt?: string
+    }
   | { ok: false; error: string; /** The data came from a newer version of the app: never overwrite it. */ newer?: boolean }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string')
 const isCap = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= MIN_CAP && v <= MAX_CAP
+const isIsoDate = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)
 
 /** Valid auto-plan settings, or undefined (the plan then uses the defaults). Bad entries are dropped. */
 function parseSettings(v: unknown): PlanSettings | undefined {
@@ -91,6 +109,7 @@ function parseSettings(v: unknown): PlanSettings | undefined {
     locked: Array.isArray(v.locked) ? [...new Set(v.locked.filter(isSemesterId))] : [],
     maximizeOrdenamento: v.maximizeOrdenamento === true,
     effectiveCredits: v.effectiveCredits === true,
+    reserveEtapa10: v.reserveEtapa10 !== false,
   }
 }
 
@@ -103,6 +122,11 @@ function migrate(raw: Record<string, unknown>): Migrated {
   if (version === 1) {
     raw = { ...raw, schemaVersion: 2 }
     version = 2
+  }
+  // 2 → 3: optional fields added (`autoAdded`, `reserveEtapa10`, `entrySemester`, snooze/export metadata).
+  if (version === 2) {
+    raw = { ...raw, schemaVersion: 3 }
+    version = 3
   }
   if (version === SCHEMA_VERSION) return { ok: true, raw }
   if (typeof version === 'number' && version > SCHEMA_VERSION) {
@@ -121,8 +145,6 @@ export function parseSaved(input: unknown, index: CurriculumIndex): ParseResult 
   if (!migrated.ok) return { ok: false, error: migrated.error, newer: migrated.newer === true }
   const raw = migrated.raw
   if (raw.degreeId !== index.curriculum.degreeId) return { ok: false, error: 'Esse backup é de outro curso.' }
-  // Course codes are only meaningful for the curriculum version they were saved with. There is only
-  // version 1 so far; a newer version means the data came from a newer app and must not be rewritten.
   if (typeof raw.curriculumVersion !== 'number') return { ok: false, error: 'O arquivo está incompleto ou corrompido.' }
   if (raw.curriculumVersion > index.curriculum.version) {
     return {
@@ -162,22 +184,37 @@ export function parseSaved(input: unknown, index: CurriculumIndex): ParseResult 
     ids.add(id)
     const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : `Plano ${plans.length + 1}`
     const settings = parseSettings(p.settings)
-    plans.push(trimPlan({ id, name, start: p.start, semesters, ...(settings && { settings }) }))
+    const autoAdded = isStringArray(p.autoAdded) ? [...new Set(p.autoAdded.filter((c) => seen.has(c)))] : []
+    plans.push(
+      trimPlan({
+        id,
+        name,
+        start: p.start,
+        semesters,
+        ...(settings && { settings }),
+        ...(autoAdded.length ? { autoAdded } : {}),
+      }),
+    )
   }
   if (plans.length === 0) return { ok: false, error: 'O arquivo não tem nenhum plano.' }
 
   const activePlanId = plans.some((p) => p.id === raw.activePlanId) ? (raw.activePlanId as string) : plans[0].id
-  return { ok: true, data: { done, plans, activePlanId }, dropped: [...dropped] }
+  const data: AppData = {
+    done,
+    plans,
+    activePlanId,
+    ...(isSemesterId(raw.entrySemester) ? { entrySemester: raw.entrySemester } : {}),
+    ...(isIsoDate(raw.semesterEndSnoozedUntil) ? { semesterEndSnoozedUntil: raw.semesterEndSnoozedUntil } : {}),
+    ...(isIsoDate(raw.lastExportedAt) ? { lastExportedAt: raw.lastExportedAt } : {}),
+    ...(typeof raw.editsSinceExport === 'number' && Number.isInteger(raw.editsSinceExport) && raw.editsSinceExport > 0
+      ? { editsSinceExport: raw.editsSinceExport }
+      : {}),
+  }
+  const savedAt = typeof raw.savedAt === 'string' ? raw.savedAt : undefined
+  return { ok: true, data, dropped: [...dropped], ...(savedAt ? { savedAt } : {}) }
 }
 
 export interface LoadResult {
-  /**
-   * new: first visit. loaded: saved data read fine.
-   * recovered: saved data couldn't be read; it was copied to a backup key and the app started fresh.
-   * unreadable: saved data couldn't be read and couldn't be copied; saving is off so it isn't overwritten.
-   * unavailable: the browser blocks storage; the app works in memory only.
-   * newer: saved by a newer version of the app (an old cached page); left untouched, saving is off.
-   */
   status: 'new' | 'loaded' | 'recovered' | 'unreadable' | 'unavailable' | 'newer'
   data: AppData
   /** False when saving would destroy something or can't work at all. */

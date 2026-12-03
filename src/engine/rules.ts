@@ -1,7 +1,7 @@
 import type { Campus, Course, Term } from '../data/types'
 import { getCourse, type CurriculumIndex } from './curriculum'
 import type { Plan } from './model'
-import { addSemesters, termOf, type SemesterId } from './semesters'
+import { addSemesters, semesterDiff, termOf, type SemesterId } from './semesters'
 
 /**
  * A plan seen against the done courses. Build one with `createContext` and pass it to the rules.
@@ -25,6 +25,18 @@ export function createContext(index: CurriculumIndex, done: Iterable<string>, pl
 
 export function semesterAt(ctx: PlanContext, i: number): SemesterId {
   return addSemesters(ctx.plan.start, i)
+}
+
+/**
+ * Display ordinal (1-based) of semester index `i`.
+ * Uses the student's optional entry semester when set and not after this semester; otherwise relative (1, 2, 3…).
+ */
+export function semesterNumber(entrySemester: SemesterId | undefined, planStart: SemesterId, i: number): number {
+  if (entrySemester) {
+    const diff = semesterDiff(entrySemester, addSemesters(planStart, i))
+    if (diff >= 0) return diff + 1
+  }
+  return i + 1
 }
 
 export function coursesIn(ctx: PlanContext, i: number): Course[] {
@@ -194,17 +206,40 @@ export function planWarnings(ctx: PlanContext): PlanWarning[] {
   return out
 }
 
+function contextWithout(ctx: PlanContext, code: string): PlanContext {
+  const without: Plan = { ...ctx.plan, semesters: ctx.plan.semesters.map((s) => s.filter((c) => c !== code)) }
+  return createContext(ctx.index, ctx.done, without)
+}
+
 /**
  * The first semester after `after` where `code` would be valid if moved there,
  * searching a few semesters past the end of the plan. Null when no move fixes it
  * (e.g. a prerequisite isn't in the plan at all).
  */
 export function earliestValidSemester(ctx: PlanContext, code: string, after: number, extra = 12): number | null {
-  const without: Plan = { ...ctx.plan, semesters: ctx.plan.semesters.map((s) => s.filter((c) => c !== code)) }
-  const moved = createContext(ctx.index, ctx.done, without)
+  const moved = contextWithout(ctx, code)
   const limit = ctx.plan.semesters.length + extra
-  for (let k = after + 1; k <= limit; k++) if (checkCourse(moved, code, k).ok) return k
+  for (let k = Math.max(0, after + 1); k <= limit; k++) if (checkCourse(moved, code, k).ok) return k
   return null
+}
+
+/**
+ * The latest semester strictly before `before` where `code` would be valid if placed there.
+ * Useful for resolving a missing prerequisite for a course planned in `before`.
+ */
+export function latestValidSemesterBefore(ctx: PlanContext, code: string, before: number): number | null {
+  const moved = contextWithout(ctx, code)
+  for (let k = before - 1; k >= 0; k--) if (checkCourse(moved, code, k).ok) return k
+  return null
+}
+
+/** Checks placement validity of `code` across semesters `0..count-1` (ignoring its current placement). */
+export function semesterOptionsFor(ctx: PlanContext, code: string, count: number): { semester: number; ok: boolean }[] {
+  const moved = contextWithout(ctx, code)
+  return Array.from({ length: count }, (_, semester) => ({
+    semester,
+    ok: checkCourse(moved, code, semester).ok,
+  }))
 }
 
 /** Mandatory courses neither done nor planned. An unsatisfied alternative group counts once (its first course). */
@@ -224,16 +259,23 @@ export function remainingCourses(ctx: PlanContext): Course[] {
   return out
 }
 
+/** Mandatory 0-credit courses (e.g. Estágio, TCC) that are not yet marked done. */
+export function pendingZeroCreditDone(ctx: PlanContext): Course[] {
+  return ctx.index.courses.filter((c) => c.credits === 0 && !ctx.done.has(c.code))
+}
+
 export interface PlanSummary {
   /** Semesters with courses (the trimmed plan). */
   semesterCount: number
   /** Average official credits per semester, rounded. 0 for an empty plan. */
   averageCredits: number
+  /** Highest official credit load in any single semester. 0 for an empty plan. */
+  peakCredits: number
   /** Mandatory courses not done or planned yet. */
   remaining: number
   /**
-   * The plan's last semester when every mandatory course is done or planned, otherwise null.
-   * Also null when everything is already done (see `allDone`).
+   * The plan's last semester when every mandatory course is done or planned AND there are no warnings.
+   * Null when incomplete, broken by warnings, or when everything is already done (see `allDone`).
    */
   graduation: SemesterId | null
   allDone: boolean
@@ -243,16 +285,23 @@ export interface PlanSummary {
 export function planSummary(ctx: PlanContext): PlanSummary {
   const semesterCount = ctx.plan.semesters.length
   let total = 0
-  for (let i = 0; i < semesterCount; i++) total += creditsIn(ctx, i)
+  let peakCredits = 0
+  for (let i = 0; i < semesterCount; i++) {
+    const cr = creditsIn(ctx, i)
+    total += cr
+    if (cr > peakCredits) peakCredits = cr
+  }
   const remaining = remainingCourses(ctx).length
   const allDone = etapaAfter(ctx, -1) === null
+  const warnings = planWarnings(ctx).length
   return {
     semesterCount,
     averageCredits: semesterCount ? Math.round(total / semesterCount) : 0,
+    peakCredits,
     remaining,
-    graduation: !allDone && remaining === 0 && semesterCount > 0 ? semesterAt(ctx, semesterCount - 1) : null,
+    graduation: !allDone && remaining === 0 && semesterCount > 0 && warnings === 0 ? semesterAt(ctx, semesterCount - 1) : null,
     allDone,
-    warnings: planWarnings(ctx).length,
+    warnings,
   }
 }
 

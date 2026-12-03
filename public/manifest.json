@@ -1,0 +1,16 @@
+{
+  "name": "Planejador de Semestres — Engenharia de Energia UFRGS",
+  "short_name": "Planejador Energia",
+  "start_url": "/coursePlan/",
+  "scope": "/coursePlan/",
+  "display": "standalone",
+  "background_color": "#101319",
+  "theme_color": "#101319",
+  "icons": [
+    {
+      "src": "/coursePlan/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

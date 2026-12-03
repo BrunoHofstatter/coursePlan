@@ -27,6 +27,8 @@ export interface AutoPlanSettings {
   maximizeOrdenamento?: boolean
   /** Count courses at their class credits (Projetos Integradores as 2) for the cap only. */
   effectiveCredits?: boolean
+  /** Reserve the final semester exclusively for remaining Etapa 10 items (TCC, Estágio, Segurança). */
+  reserveEtapa10?: boolean
 }
 
 /** The plan's saved settings (or the defaults) as scheduler settings, with semesters as indexes. */
@@ -43,6 +45,7 @@ export function settingsForPlan(plan: Plan): AutoPlanSettings {
     locked: saved.locked.map((s) => semesterDiff(plan.start, s)).filter((i) => i >= 0),
     maximizeOrdenamento: saved.maximizeOrdenamento,
     effectiveCredits: saved.effectiveCredits,
+    reserveEtapa10: saved.reserveEtapa10,
   }
 }
 
@@ -77,6 +80,10 @@ export interface Schedule {
 /** Credits that count toward the cap. */
 export function capCredits(course: Course, effective: boolean | undefined): number {
   return effective && course.classCredits !== undefined ? course.classCredits : course.credits
+}
+
+function isReservedForLast(course: Course, settings: AutoPlanSettings): boolean {
+  return course.mustBeLast === true || (settings.reserveEtapa10 === true && course.etapa === 10)
 }
 
 function nextTerm(t: Term): Term {
@@ -161,7 +168,7 @@ export function schedule(
   // Enough semesters for any schedule that can exist: past the student's own courses and the locked
   // semesters, plus two per remaining course (a once-a-year course can wait a year).
   const lockedAhead = [...locked].filter((i) => i > lastFixed).length
-  const horizon = lastFixed + 1 + lockedAhead + 2 * remaining.size + 2
+  const horizon = lastFixed + 1 + lockedAhead + 2 * remaining.size + 4
   const notBefore = (c: Course) => options.notBefore?.get(c.code) ?? 0
   // Prerequisites of courses the student placed must come before them: each gets a deadline
   // (the latest semester it can go in) and is scheduled ahead of everything else when it's due.
@@ -185,7 +192,7 @@ export function schedule(
     const cap = capAt(settings, i, options.capLimit)
 
     const allowed = (c: Course) => notBefore(c) <= i && checkCourse(ctx, c.code, i).ok
-    const candidates = [...remaining.values()].filter((c) => !c.mustBeLast && allowed(c))
+    const candidates = [...remaining.values()].filter((c) => !isReservedForLast(c, settings) && allowed(c))
     const urgency = (c: Course) => chainLength(index, c.code, term, memo)
     const dependents = (c: Course) => index.dependents.get(c.code)?.length ?? 0
     // A once-a-year course that's offered now would otherwise wait a whole year.
@@ -212,15 +219,23 @@ export function schedule(
       load += w
     }
 
-    // "Last" courses (TCC) go in once nothing else is left, in the final semester.
-    const othersLeft = [...remaining.values()].some((c) => !c.mustBeLast)
-    if (!othersLeft && i >= lastFixed) {
-      for (const c of [...remaining.values()]) {
-        if (!c.mustBeLast || !allowed(c) || load + weight(c) > cap) continue
+    // "Last" courses (TCC, and when `reserveEtapa10` is on, all remaining Etapa 10 items) go in once
+    // nothing else is left. With `reserveEtapa10`, they get their own final semester without Etapa 1–9.
+    const othersLeft = [...remaining.values()].some((c) => !isReservedForLast(c, settings))
+    const hasEarlierEtapaHere =
+      settings.reserveEtapa10 === true && semesters[i].some((code) => getCourse(index, code).etapa !== 10)
+    if (!othersLeft && i >= lastFixed && !hasEarlierEtapaHere) {
+      // Place non-mustBeLast Etapa 10 items first, then mustBeLast (TCC) so TCC stays in the final term.
+      const lastCandidates = [...remaining.values()]
+        .filter((c) => isReservedForLast(c, settings) && allowed(c))
+        .sort((a, b) => Number(a.mustBeLast === true) - Number(b.mustBeLast === true) || index.order.get(a.code)! - index.order.get(b.code)!)
+      for (const c of lastCandidates) {
+        const w = weight(c)
+        if (load + w > cap) continue
         semesters[i].push(c.code)
         remaining.delete(c.code)
         added.add(c.code)
-        load += weight(c)
+        load += w
       }
     }
   }
@@ -239,15 +254,18 @@ function etapaProfile(index: CurriculumIndex, done: ReadonlySet<string>, plan: P
 
 /** Positive when `a` reaches higher etapas earlier than `b`. */
 function compareProfiles(a: number[], b: number[]): number {
-  for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i] - b[i]
+  const len = Math.max(a.length, b.length)
+  for (let i = 0; i < len; i++) {
+    const av = a[i] ?? 11
+    const bv = b[i] ?? 11
+    if (av !== bv) return av - bv
+  }
   return 0
 }
 
 /**
  * `schedule` with each tie-break order, keeping the best valid result: the shortest, or with
  * Maximizar ordenamento on, the one that moves up etapas soonest (then the shortest).
- * In a sweep of 400 random students it reached the lower limit in about 80% of cases and was never
- * more than one semester above it (where the limit itself may not be reachable).
  */
 export function bestSchedule(
   index: CurriculumIndex,
@@ -289,7 +307,7 @@ export interface LowerBound {
 }
 
 /** Load in cap credits of a set of courses. */
-function loadOf(index: CurriculumIndex, codes: string[], settings: AutoPlanSettings): number {
+export function loadOf(index: CurriculumIndex, codes: string[], settings: Pick<AutoPlanSettings, 'effectiveCredits'>): number {
   return codes.reduce((sum, c) => sum + capCredits(getCourse(index, c), settings.effectiveCredits), 0)
 }
 
@@ -297,7 +315,10 @@ function loadOf(index: CurriculumIndex, codes: string[], settings: AutoPlanSetti
 export function lowerBound(index: CurriculumIndex, done: Iterable<string>, plan: Plan, settings: AutoPlanSettings): LowerBound {
   const doneSet = new Set(done)
   const uncapped = schedule(index, doneSet, plan, { ...settings, cap: Infinity, capOverrides: undefined, locked: undefined })
-  const toAdd = coursesToPlace(index, doneSet, plan).reduce((sum, c) => sum + capCredits(c, settings.effectiveCredits), 0)
+  const toPlace = coursesToPlace(index, doneSet, plan)
+  const nonReserved = settings.reserveEtapa10 ? toPlace.filter((c) => !isReservedForLast(c, settings)) : toPlace
+  const hasReserved = settings.reserveEtapa10 === true && nonReserved.length < toPlace.length
+  const toAdd = nonReserved.reduce((sum, c) => sum + capCredits(c, settings.effectiveCredits), 0)
   // Room for added courses, semester by semester, until it covers what's left.
   const locked = new Set(settings.locked ?? [])
   let room = 0
@@ -310,6 +331,9 @@ export function lowerBound(index: CurriculumIndex, done: Iterable<string>, plan:
       if (!locked.has(i)) room += capAt(settings, i)
       credits = i + 1
     }
+  }
+  if (hasReserved && (nonReserved.length > 0 || plan.semesters.some((s) => s.some((c) => getCourse(index, c).etapa !== 10)))) {
+    credits += 1
   }
   return { chain: uncapped.semesters.length, credits }
 }
@@ -359,8 +383,9 @@ function toOption(kind: OptionKind, plan: Plan, s: Schedule, index: CurriculumIn
 }
 
 /**
- * The smallest uniform cap that still finishes by `target` with a valid plan. Spreading the load
- * this way keeps every semester close to the average instead of packing the early ones.
+ * Finds the best lighter schedule that finishes by `target`.
+ * Without `maximizeOrdenamento`, returns the smallest uniform cap that fits.
+ * With `maximizeOrdenamento`, preserves/maximizes etapa progression first and breaks ties by lightest peak load.
  */
 function lightestWithin(
   index: CurriculumIndex,
@@ -368,17 +393,43 @@ function lightestWithin(
   plan: Plan,
   settings: AutoPlanSettings,
   target: number,
+  opts: { maxCap?: number; exactTarget?: boolean; minProfile?: number[] } = {},
 ): Schedule | null {
-  // The courses to add must fit in target + 1 semesters under the limit, so no limit below their
-  // average can work. The search goes up to the biggest cap (an override can be above the default).
   const toAdd = coursesToPlace(index, done, plan).reduce((sum, c) => sum + capCredits(c, settings.effectiveCredits), 0)
   const from = Math.max(1, Math.floor(toAdd / (target + 1)))
-  const upTo = Math.max(settings.cap, ...Object.values(settings.capOverrides ?? {}))
+  const upTo = opts.maxCap ?? Math.max(settings.cap, ...Object.values(settings.capOverrides ?? {}))
+  if (!settings.maximizeOrdenamento) {
+    for (let limit = from; limit <= upTo; limit++) {
+      const s = bestSchedule(index, done, plan, settings, { capLimit: limit })
+      const lenOk = opts.exactTarget ? s.semesters.length - 1 === target : s.semesters.length - 1 <= target
+      if (s.ok && lenOk) return s
+    }
+    return null
+  }
+  let best: Schedule | null = null
+  let bestProfile: number[] = []
+  let bestPeak = Infinity
   for (let limit = from; limit <= upTo; limit++) {
     const s = bestSchedule(index, done, plan, settings, { capLimit: limit })
-    if (s.ok && s.semesters.length - 1 <= target) return s
+    const lenOk = opts.exactTarget ? s.semesters.length - 1 === target : s.semesters.length - 1 <= target
+    if (!s.ok || !lenOk) continue
+    const profile = etapaProfile(index, done, plan, s)
+    if (opts.minProfile && compareProfiles(profile, opts.minProfile) < 0) continue
+    const peak = Math.max(0, ...s.semesters.map((codes) => loadOf(index, codes, settings)))
+    if (!best) {
+      best = s
+      bestProfile = profile
+      bestPeak = peak
+      continue
+    }
+    const cmp = compareProfiles(profile, bestProfile)
+    if (cmp > 0 || (cmp === 0 && peak < bestPeak)) {
+      best = s
+      bestProfile = profile
+      bestPeak = peak
+    }
   }
-  return null
+  return best
 }
 
 /** The option cards for the auto-plan screen. */
@@ -412,20 +463,30 @@ export function autoPlan(index: CurriculumIndex, done: Iterable<string>, plan: P
     return { ...fail({ reason: 'noRoom', codes: [] }), graduationWithoutOrdenamento }
   }
 
-  // A lower uniform cap sometimes packs better; the fastest card is the earliest valid result.
+  // A lower uniform cap sometimes packs better; the fastest card is the earliest valid result
+  // (keeping ordenamento intact when maximizeOrdenamento is enabled).
   let fastest = first
-  const alternative = lightestWithin(index, doneSet, plan, settings, first.semesters.length - 1)
+  const firstProfile = settings.maximizeOrdenamento ? etapaProfile(index, doneSet, plan, first) : undefined
+  const alternative = lightestWithin(index, doneSet, plan, settings, first.semesters.length - 1, { minProfile: firstProfile })
   if (alternative && alternative.semesters.length < fastest.semesters.length) fastest = alternative
+  const fastestProfile = settings.maximizeOrdenamento ? etapaProfile(index, doneSet, plan, fastest) : undefined
   const g = fastest.semesters.length - 1
   const options = [toOption('fastest', plan, fastest, index, settings)]
 
-  const balanced = lightestWithin(index, doneSet, plan, settings, g)
-  const balancedOption = balanced && balanced.semesters.length - 1 === g ? toOption('balanced', plan, balanced, index, settings) : null
+  const balanced = lightestWithin(index, doneSet, plan, settings, g, {
+    exactTarget: true,
+    maxCap: options[0].maxLoad - 1,
+    minProfile: fastestProfile,
+  })
+  const balancedOption = balanced ? toOption('balanced', plan, balanced, index, settings) : null
   if (balancedOption && balancedOption.maxLoad < options[0].maxLoad) options.push(balancedOption)
 
-  const extra = lightestWithin(index, doneSet, plan, settings, g + 1)
   const lightestSoFar = Math.min(...options.map((o) => o.maxLoad))
-  if (extra && extra.semesters.length - 1 === g + 1) {
+  const extra = lightestWithin(index, doneSet, plan, settings, g + 1, {
+    exactTarget: true,
+    maxCap: lightestSoFar - 1,
+  })
+  if (extra) {
     const extraOption = toOption('extra', plan, extra, index, settings)
     if (extraOption.maxLoad < lightestSoFar) options.push(extraOption)
   }

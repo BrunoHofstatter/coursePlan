@@ -1,5 +1,5 @@
 import { withAlternatives, type CurriculumIndex } from './curriculum'
-import type { AppData, Plan } from './model'
+import type { AppData, Plan, PlanSettings } from './model'
 import { addSemesters, firstOpenSemester, isSemesterOver, semesterDiff, type SemesterId } from './semesters'
 
 // Pure operations on plans and app data. They never mutate their inputs.
@@ -27,17 +27,31 @@ export function lastNavigableSemester(plan: Plan): number {
   return trimPlan(plan).semesters.length + EMPTY_SEMESTERS_AHEAD - 1
 }
 
-export function removeCourse(plan: Plan, code: string): Plan {
-  if (!plan.semesters.some((s) => s.includes(code))) return plan
-  return trimPlan({ ...plan, semesters: plan.semesters.map((s) => s.filter((c) => c !== code)) })
+function withoutAuto(autoAdded: string[] | undefined, code: string): string[] | undefined {
+  if (!autoAdded?.length || !autoAdded.includes(code)) return autoAdded
+  const next = autoAdded.filter((c) => c !== code)
+  return next.length ? next : undefined
 }
 
-/** Puts `code` in semester `i`, taking it out of wherever it was. */
+export function removeCourse(plan: Plan, code: string): Plan {
+  if (!plan.semesters.some((s) => s.includes(code))) return plan
+  const autoAdded = withoutAuto(plan.autoAdded, code)
+  const next: Plan = { ...plan, semesters: plan.semesters.map((s) => s.filter((c) => c !== code)) }
+  if (autoAdded) next.autoAdded = autoAdded
+  else delete next.autoAdded
+  return trimPlan(next)
+}
+
+/** Puts `code` in semester `i`, taking it out of wherever it was. Manual placement clears auto-added flag. */
 export function placeCourse(plan: Plan, code: string, i: number): Plan {
   const semesters = plan.semesters.map((s) => s.filter((c) => c !== code))
   while (semesters.length <= i) semesters.push([])
   semesters[i] = [...semesters[i], code]
-  return trimPlan({ ...plan, semesters })
+  const autoAdded = withoutAuto(plan.autoAdded, code)
+  const next: Plan = { ...plan, semesters }
+  if (autoAdded) next.autoAdded = autoAdded
+  else delete next.autoAdded
+  return trimPlan(next)
 }
 
 /** Plans `code` in semester `i`, or takes it out if it's already there. */
@@ -45,12 +59,36 @@ export function togglePlanned(plan: Plan, code: string, i: number): Plan {
   return plan.semesters[i]?.includes(code) ? removeCourse(plan, code) : placeCourse(plan, code, i)
 }
 
+/** Removes all auto-added courses from a plan, leaving only the student's manual placements. */
+export function stripAutoAdded(plan: Plan): Plan {
+  if (!plan.autoAdded?.length) return plan
+  const auto = new Set(plan.autoAdded)
+  const next: Plan = { ...plan, semesters: plan.semesters.map((s) => s.filter((c) => !auto.has(c))) }
+  delete next.autoAdded
+  return trimPlan(next)
+}
+
+/** Applies an auto-plan result in place, remembering which courses were added automatically. */
+export function applyAutoPlanOption(plan: Plan, semesters: string[][], added: Iterable<string>, settings: PlanSettings): Plan {
+  const autoAdded = [...added]
+  const next: Plan = { ...plan, semesters: semesters.map((s) => [...s]), settings }
+  if (autoAdded.length) next.autoAdded = autoAdded
+  else delete next.autoAdded
+  return trimPlan(next)
+}
+
 export function createPlan(id: string, name: string, start: SemesterId): Plan {
   return { id, name, start, semesters: [] }
 }
 
 export function duplicatePlan(plan: Plan, id: string, name: string): Plan {
-  return { ...plan, id, name, semesters: plan.semesters.map((s) => [...s]) }
+  return {
+    ...plan,
+    id,
+    name,
+    semesters: plan.semesters.map((s) => [...s]),
+    ...(plan.autoAdded ? { autoAdded: [...plan.autoAdded] } : {}),
+  }
 }
 
 /** A name like "Plano 2" that no existing plan uses. */
@@ -111,7 +149,12 @@ export function getActivePlan(data: AppData): Plan {
 
 /** Drops semester 0 from a plan and starts it one semester later. */
 function dropFirstSemester(plan: Plan): Plan {
-  return trimPlan({ ...plan, start: addSemesters(plan.start, 1), semesters: plan.semesters.slice(1) })
+  const dropped = new Set(plan.semesters[0] ?? [])
+  const nextAuto = plan.autoAdded?.filter((c) => !dropped.has(c))
+  const next: Plan = { ...plan, start: addSemesters(plan.start, 1), semesters: plan.semesters.slice(1) }
+  if (nextAuto?.length) next.autoAdded = nextAuto
+  else delete next.autoAdded
+  return trimPlan(next)
 }
 
 /**
@@ -132,12 +175,23 @@ export function skipEmptyPastSemesters(data: AppData, today: Date): AppData {
   return changed ? { ...data, plans } : data
 }
 
+export interface SemesterEndPlanEntry {
+  id: string
+  name: string
+  courses: string[]
+}
+
 export interface SemesterEnd {
   semester: SemesterId
-  /** Courses the active plan had in that semester (offered pre-checked). */
+  /** The active plan's id and name, so the UI names the pre-checked source. */
+  activePlanId: string
+  activePlanName: string
+  /** Courses the active plan had in that semester (offered pre-checked by default). */
   fromActive: string[]
   /** Other courses that other plans had in that semester (offered unchecked). */
   fromOthers: string[]
+  /** Every plan that has courses in that finished semester, so the student can pick which one they followed. */
+  byPlan: SemesterEndPlanEntry[]
 }
 
 /** The earliest finished semester that some plan still has courses in, if any. */
@@ -153,15 +207,18 @@ export function pendingSemesterEnd(data: AppData, today: Date): SemesterEnd | nu
   const fromActive = [...coursesOf(active)]
   const seen = new Set(fromActive)
   const fromOthers: string[] = []
+  const byPlan: SemesterEndPlanEntry[] = []
   for (const p of data.plans) {
+    const courses = coursesOf(p)
+    if (courses.length > 0) byPlan.push({ id: p.id, name: p.name, courses: [...courses] })
     if (p.id === active.id) continue
-    for (const code of coursesOf(p)) {
+    for (const code of courses) {
       if (seen.has(code)) continue
       seen.add(code)
       fromOthers.push(code)
     }
   }
-  return { semester, fromActive, fromOthers }
+  return { semester, activePlanId: active.id, activePlanName: active.name, fromActive, fromOthers, byPlan }
 }
 
 /**
@@ -175,8 +232,10 @@ export function applySemesterEnd(
   index: CurriculumIndex,
 ): AppData {
   const withDone = setDone(data, confirmed, true, index)
-  return {
+  const next: AppData = {
     ...withDone,
     plans: withDone.plans.map((p) => (p.start === semester ? dropFirstSemester(p) : p)),
   }
+  delete next.semesterEndSnoozedUntil
+  return next
 }

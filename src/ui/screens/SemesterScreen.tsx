@@ -1,14 +1,16 @@
-import { ChevronLeft, ChevronRight, TriangleAlert } from 'lucide-react'
-import { useRef, type TouchEvent } from 'react'
+import { CalendarCheck2, ChevronLeft, ChevronRight, TriangleAlert, Zap } from 'lucide-react'
+import { useEffect, useRef, useState, type TouchEvent } from 'react'
 import { visibleSemesterCount } from '../../engine/plans'
 import {
   campusSplit,
   creditsIn,
   etapaAfter,
   semesterAt,
+  semesterNumber,
   semesterRows,
   type PlanContext,
 } from '../../engine/rules'
+import type { SemesterId } from '../../engine/semesters'
 import type { SlackResult } from '../../engine/slack'
 import { CourseCard } from '../components/CourseCard'
 import { slackAt } from '../slack'
@@ -20,6 +22,10 @@ interface SemesterScreenProps {
   current: number
   /** Index of the last semester the view can step to. */
   lastSemester: number
+  /** Current open semester according to today's date (e.g. "2026/2"). */
+  currentOpenSemester: SemesterId
+  /** Optional student entry semester for numbering semesters across plans. */
+  entrySemester?: SemesterId
   onChangeSemester: (i: number) => void
   showAll: boolean
   onToggleShowAll: () => void
@@ -27,6 +33,13 @@ interface SemesterScreenProps {
   onOpenWarnings: () => void
   onOpenCourse: (code: string, semester: number) => void
   onTogglePlanned: (code: string, semester: number) => void
+  onOpenAutoPlan: () => void
+  canAutoPlan: boolean
+  /** Pending finished semester banner (if any). */
+  semesterEndLabel?: SemesterId | null
+  semesterEndSnoozed?: boolean
+  onOpenSemesterEnd?: () => void
+  onSnoozeSemesterEnd?: () => void
   /** Slack for the plan, or null while unknown. */
   slack: SlackResult | null
 }
@@ -59,12 +72,15 @@ function Gauge({ credits }: { credits: number }) {
   )
 }
 
+const EDGE_GUARD = 24
+
 export function SemesterScreen(props: SemesterScreenProps) {
-  const { ctx, current: i, onChangeSemester, showAll } = props
+  const { ctx, current: i, onChangeSemester, showAll, entrySemester, currentOpenSemester } = props
   const last = props.lastSemester
-  // One pip per semester with courses, the empty one after them, and any empty one being viewed.
   const pips = Math.max(visibleSemesterCount(ctx.plan), i + 1)
   const label = semesterAt(ctx, i)
+  const ord = semesterNumber(entrySemester, ctx.plan.start, i)
+  const isCurrentTerm = label === currentOpenSemester
   const credits = creditsIn(ctx, i)
   const before = etapaAfter(ctx, i - 1)
   const after = etapaAfter(ctx, i)
@@ -76,18 +92,78 @@ export function SemesterScreen(props: SemesterScreenProps) {
   const available = rows.filter((r) => r.status === 'available')
   const locked = rows.filter((r) => r.status === 'locked')
 
-  const touch = useRef<{ x: number; y: number } | null>(null)
-  const onTouchStart = (e: TouchEvent) => {
-    touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }
+  // Sticky mini-header appears on phones once the hero scrolls out of view.
+  const heroRef = useRef<HTMLElement>(null)
+  const [heroHidden, setHeroHidden] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
+
+  useEffect(() => {
+    const el = heroRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const obs = new IntersectionObserver(([entry]) => setHeroHidden(!entry.isIntersecting), { threshold: 0.05 })
+    obs.observe(el)
+    return () => obs.disconnect()
+  }, [])
+
+  // Interactive finger-tracking horizontal swipe + slide-in animation on semester change.
+  const [dragX, setDragX] = useState(0)
+  const [slideDir, setSlideDir] = useState<'left' | 'right' | null>(null)
+  const touch = useRef<{ x: number; y: number; t: number; locked: 'x' | 'y' | null } | null>(null)
+  const slideTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+
+  useEffect(() => () => clearTimeout(slideTimer.current), [])
+
+  const switchSemester = (next: number, fromDir?: 'left' | 'right') => {
+    if (next === i || next < 0 || next > last) return
+    const dir = fromDir ?? (next > i ? 'left' : 'right')
+    setPickerOpen(false)
+    setDragX(0)
+    setSlideDir(dir)
+    onChangeSemester(next)
+    if (heroHidden) window.scrollTo({ top: 0, behavior: 'smooth' })
+    clearTimeout(slideTimer.current)
+    slideTimer.current = setTimeout(() => setSlideDir(null), 220)
   }
+
+  const onTouchStart = (e: TouchEvent) => {
+    const t0 = e.touches[0]
+    const w = window.innerWidth || 375
+    // Ignore edge touches so iOS/Android back-swipe never clashes with semester swiping.
+    if (t0.clientX < EDGE_GUARD || t0.clientX > w - EDGE_GUARD) {
+      touch.current = null
+      return
+    }
+    touch.current = { x: t0.clientX, y: t0.clientY, t: Date.now(), locked: null }
+  }
+
+  const onTouchMove = (e: TouchEvent) => {
+    if (!touch.current) return
+    const t0 = e.touches[0]
+    const dx = t0.clientX - touch.current.x
+    const dy = t0.clientY - touch.current.y
+    if (!touch.current.locked) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return
+      touch.current.locked = Math.abs(dx) > Math.abs(dy) * 1.3 ? 'x' : 'y'
+    }
+    if (touch.current.locked !== 'x') return
+    const atBoundary = (dx > 0 && i === 0) || (dx < 0 && i >= last)
+    const visualDx = atBoundary ? dx * 0.25 : Math.max(-140, Math.min(140, dx * 0.85))
+    setDragX(visualDx)
+  }
+
   const onTouchEnd = (e: TouchEvent) => {
     if (!touch.current) return
-    const dx = e.changedTouches[0].clientX - touch.current.x
-    const dy = e.changedTouches[0].clientY - touch.current.y
+    const t0 = e.changedTouches[0]
+    const dx = t0.clientX - touch.current.x
+    const dt = Math.max(1, Date.now() - touch.current.t)
+    const locked = touch.current.locked
     touch.current = null
-    if (Math.abs(dx) <= 70 || Math.abs(dx) <= Math.abs(dy) * 1.5) return
-    if (dx < 0 && i < last) onChangeSemester(i + 1)
-    else if (dx > 0 && i > 0) onChangeSemester(i - 1)
+    setDragX(0)
+    if (locked !== 'x') return
+    const fast = Math.abs(dx) > 35 && Math.abs(dx) / dt > 0.4
+    if (Math.abs(dx) <= 65 && !fast) return
+    if (dx < 0 && i < last) switchSemester(i + 1, 'left')
+    else if (dx > 0 && i > 0) switchSemester(i - 1, 'right')
   }
 
   const card = (r: (typeof rows)[number]) => (
@@ -104,126 +180,267 @@ export function SemesterScreen(props: SemesterScreenProps) {
     />
   )
 
-  return (
-    // On wide screens `sem-side` is a sticky column next to the course lists (docs/ui.md → Layout).
-    <div className="sem-layout" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-      <div className="sem-side">
-        <section className="hero" aria-label={`Semestre ${label}`}>
-          <div className="hero-top">
-            <button
-              type="button"
-              className="navbtn"
-              disabled={i === 0}
-              onClick={() => onChangeSemester(i - 1)}
-              aria-label={i > 0 ? `Semestre anterior: ${semesterAt(ctx, i - 1)}` : 'Semestre anterior'}
-            >
-              <ChevronLeft size={24} strokeWidth={2.6} />
-            </button>
-            <div className="hero-sem">
-              <div className="k">Semestre</div>
-              <div className="s">{label}</div>
-              <div className="pips" aria-hidden>
-                {Array.from({ length: pips }, (_, k) => (
-                  <i key={k} className={k === i ? 'on' : ''} />
-                ))}
-              </div>
-            </div>
-            <button
-              type="button"
-              className="navbtn"
-              disabled={i >= last}
-              onClick={() => onChangeSemester(i + 1)}
-              aria-label={i < last ? `Próximo semestre: ${semesterAt(ctx, i + 1)}` : 'Próximo semestre'}
-            >
-              <ChevronRight size={24} strokeWidth={2.6} />
-            </button>
-          </div>
-          <div className="stats">
-            <Gauge credits={credits} />
-            <div className="stack">
-              <div className="st-box">
-                <div className="k">Ao concluir</div>
-                <div className="v">
-                  {after === null ? 'Formatura 🎓' : `Etapa ${after}`}{' '}
-                  <span className={`stepchip ${goesUp ? '' : 'flat'}`}>{goesUp ? `sobe da ${before} ↑` : 'continua'}</span>
-                </div>
-              </div>
-              <div className="st-box">
-                <div className="k">Campus</div>
-                <div className="v" style={{ fontSize: 14 }}>
-                  {campusSummary(split)}
-                </div>
-                <div className="campusbar" aria-hidden>
-                  <i className="v1" style={{ flex: split.vale }} />
-                  <i className="c1" style={{ flex: split.centro }} />
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
+  const swipeStyle =
+    dragX !== 0
+      ? { transform: `translateX(${dragX}px)`, transition: 'none' }
+      : undefined
 
-        {props.warningCount > 0 && (
-          <button type="button" className="warnstrip" onClick={props.onOpenWarnings}>
+  return (
+    <>
+      {heroHidden && (
+        <div className="sem-sticky" role="region" aria-label={`Resumo de ${label}`}>
+          <button
+            type="button"
+            className="ss-btn"
+            disabled={i === 0}
+            onClick={() => switchSemester(i - 1, 'right')}
+            aria-label={i > 0 ? `Semestre anterior: ${semesterAt(ctx, i - 1)}` : 'Semestre anterior'}
+          >
+            <ChevronLeft size={18} strokeWidth={2.6} />
+          </button>
+          <button
+            type="button"
+            className="ss-mid"
+            onClick={() => {
+              setPickerOpen((v) => !v)
+              window.scrollTo({ top: 0, behavior: 'smooth' })
+            }}
+          >
+            <b>{label}</b>
+            <span>
+              {ord}º sem · {credits} cr
+            </span>
+          </button>
+          <button
+            type="button"
+            className="ss-btn"
+            disabled={i >= last}
+            onClick={() => switchSemester(i + 1, 'left')}
+            aria-label={i < last ? `Próximo semestre: ${semesterAt(ctx, i + 1)}` : 'Próximo semestre'}
+          >
+            <ChevronRight size={18} strokeWidth={2.6} />
+          </button>
+        </div>
+      )}
+
+      {props.semesterEndLabel && !props.semesterEndSnoozed && props.onOpenSemesterEnd && (
+        <div className="endbanner" role="region" aria-label={`${props.semesterEndLabel} terminou`}>
+          <button type="button" className="endbanner-main" onClick={props.onOpenSemesterEnd}>
             <span className="ic">
-              <TriangleAlert size={16} strokeWidth={2.2} aria-hidden />
+              <CalendarCheck2 size={16} strokeWidth={2.2} aria-hidden />
             </span>
             <span>
-              {props.warningCount === 1
-                ? 'Uma disciplina do plano está com aviso'
-                : `${props.warningCount} disciplinas do plano estão com aviso`}{' '}
-              →
+              <b>{props.semesterEndLabel} terminou</b>
+              <small>Marcar as disciplinas em que você passou →</small>
             </span>
           </button>
-        )}
-
-        <div className="trow">
-          <span className="legend-mini">Toque no ＋ para planejar</span>
-          <button type="button" className="switch" aria-pressed={showAll} onClick={props.onToggleShowAll}>
-            Mostrar todas
-            <span className="tr" />
-          </button>
+          {props.onSnoozeSemesterEnd && (
+            <button type="button" className="mini" onClick={props.onSnoozeSemesterEnd}>
+              Depois
+            </button>
+          )}
         </div>
-      </div>
+      )}
 
-      <div className="sem-main">
-        <h2 className="sec">
-          Neste semestre{' '}
-          <span className="n">
-            {mine.length} · {credits} cr
-          </span>
-        </h2>
-        <div className="cards">
-          {mine.length ? mine.map(card) : <div className="empty">Nada planejado ainda. Escolha abaixo.</div>}
-        </div>
+      <div
+        className={`sem-layout ${slideDir ? `slide-${slideDir}` : ''}`}
+        style={swipeStyle}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
+      >
+        <div className="sem-side">
+          <section ref={heroRef} className="hero" aria-label={`Semestre ${label}`}>
+            <div className="hero-top">
+              <button
+                type="button"
+                className="navbtn"
+                disabled={i === 0}
+                onClick={() => switchSemester(i - 1, 'right')}
+                aria-label={i > 0 ? `Semestre anterior: ${semesterAt(ctx, i - 1)}` : 'Semestre anterior'}
+              >
+                <ChevronLeft size={24} strokeWidth={2.6} />
+              </button>
+              <div className="hero-sem">
+                <button
+                  type="button"
+                  className="hero-sem-btn"
+                  aria-expanded={pickerOpen}
+                  onClick={() => setPickerOpen((v) => !v)}
+                  aria-label={`Escolher semestre (${ord}º semestre, ${label})`}
+                >
+                  <div className="k">
+                    {ord}º semestre{isCurrentTerm ? ' · atual' : ''}
+                  </div>
+                  <div className="s">{label}</div>
+                </button>
+                <div className="pips" role="group" aria-label="Pular para semestre">
+                  {Array.from({ length: pips }, (_, k) => (
+                    <button
+                      type="button"
+                      key={k}
+                      className={`pip ${k === i ? 'on' : ''}`}
+                      onClick={() => switchSemester(k)}
+                      aria-label={`Ir para ${semesterAt(ctx, k)}`}
+                      aria-current={k === i ? 'true' : undefined}
+                    />
+                  ))}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="navbtn"
+                disabled={i >= last}
+                onClick={() => switchSemester(i + 1, 'left')}
+                aria-label={i < last ? `Próximo semestre: ${semesterAt(ctx, i + 1)}` : 'Próximo semestre'}
+              >
+                <ChevronRight size={24} strokeWidth={2.6} />
+              </button>
+            </div>
 
-        <h2 className="sec">
-          Disponíveis <span className="n">{available.length}</span>
-        </h2>
-        <div className="cards">
-          {available.length ? (
-            available.map(card)
-          ) : (
-            <div className="empty">Nenhuma outra disciplina liberada neste semestre.</div>
+            {pickerOpen && (
+              <div className="sem-picker" role="group" aria-label="Semestres do plano">
+                {Array.from({ length: last + 1 }, (_, k) => {
+                  const sLabel = semesterAt(ctx, k)
+                  const sOrd = semesterNumber(entrySemester, ctx.plan.start, k)
+                  return (
+                    <button
+                      type="button"
+                      key={sLabel}
+                      className={k === i ? 'on' : ''}
+                      onClick={() => switchSemester(k)}
+                    >
+                      <b>{sLabel}</b>
+                      <small>{sOrd}º sem</small>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
+            <div className="stats">
+              <Gauge credits={credits} />
+              <div className="stack">
+                <div className="st-box">
+                  <div className="k">Ao concluir</div>
+                  <div className="v">
+                    {after === null ? (
+                      props.warningCount > 0 ? (
+                        'Revisar avisos'
+                      ) : (
+                        'Formatura 🎓'
+                      )
+                    ) : (
+                      `Etapa ${after}`
+                    )}{' '}
+                    {!(after === null && props.warningCount > 0) && (
+                      <span className={`stepchip ${goesUp ? '' : 'flat'}`}>
+                        {goesUp ? `sobe da ${before} ↑` : 'continua'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="st-box">
+                  <div className="k">Campus</div>
+                  <div className="v" style={{ fontSize: 14 }}>
+                    {campusSummary(split, mine.length > 0)}
+                  </div>
+                  <div className="campusbar" aria-hidden>
+                    <i className="v1" style={{ flex: split.vale }} />
+                    <i className="c1" style={{ flex: split.centro }} />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {props.warningCount > 0 && (
+            <button type="button" className="warnstrip" onClick={props.onOpenWarnings}>
+              <span className="ic">
+                <TriangleAlert size={16} strokeWidth={2.2} aria-hidden />
+              </span>
+              <span>
+                {props.warningCount === 1
+                  ? 'Uma disciplina do plano está com aviso'
+                  : `${props.warningCount} disciplinas do plano estão com aviso`}{' '}
+                →
+              </span>
+            </button>
           )}
         </div>
 
-        {showAll ? (
-          <>
-            <h2 className="sec">
-              Bloqueadas <span className="n">{locked.length} · ordem do currículo</span>
-            </h2>
-            <div className="cards">{locked.map(card)}</div>
-          </>
-        ) : (
-          locked.length > 0 && (
-            <p className="foot">
-              {locked.length} {plural(locked.length, 'bloqueada escondida', 'bloqueadas escondidas')}. Ative “mostrar
-              todas” para ver o motivo de cada uma.
-            </p>
-          )
-        )}
-        <p className="foot swipe-hint">Deslize para os lados para trocar de semestre.</p>
+        <div className="sem-main">
+          <h2 className="sec">
+            Neste semestre · {label}{' '}
+            <span className="n">
+              {mine.length} · {credits} cr
+            </span>
+          </h2>
+          <div className="cards">
+            {mine.length ? (
+              mine.map(card)
+            ) : (
+              <div className="empty">
+                <p>
+                  {i === 0 && isCurrentTerm
+                    ? 'Nada planejado ainda. Inclua aqui as disciplinas que você está cursando agora, ou escolha abaixo.'
+                    : 'Nada planejado ainda. Escolha abaixo.'}
+                </p>
+                {props.canAutoPlan && (
+                  <button type="button" className="pill solid" style={{ marginTop: 12 }} onClick={props.onOpenAutoPlan}>
+                    <span className="pill-ic">
+                      <Zap size={15} fill="currentColor" strokeWidth={0} aria-hidden /> Plano automático
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <h2 className="sec">
+            Disponíveis <span className="n">{available.length}</span>
+          </h2>
+          <div className="cards">
+            {available.length ? (
+              available.map(card)
+            ) : (
+              <div className="empty">Nenhuma outra disciplina liberada neste semestre.</div>
+            )}
+          </div>
+
+          {locked.length > 0 && (
+            <div className="trow trow-bottom">
+              <button type="button" className="trow-count" onClick={props.onToggleShowAll}>
+                {locked.length} {plural(locked.length, 'bloqueada', 'bloqueadas')}
+                {showAll ? '' : ' escondidas'}
+              </button>
+              <button type="button" className="switch" aria-pressed={showAll} onClick={props.onToggleShowAll}>
+                Mostrar todas
+                <span className="tr" />
+              </button>
+            </div>
+          )}
+
+          {showAll && locked.length > 0 && (
+            <>
+              <h2 className="sec">
+                Bloqueadas <span className="n">{locked.length} · ordem do currículo</span>
+              </h2>
+              <div className="cards">{locked.map(card)}</div>
+            </>
+          )}
+
+          {props.semesterEndLabel && props.semesterEndSnoozed && props.onOpenSemesterEnd && (
+            <div style={{ textAlign: 'center', marginTop: 18 }}>
+              <button type="button" className="mini" onClick={props.onOpenSemesterEnd}>
+                <CalendarCheck2 size={14} aria-hidden /> Encerrar {props.semesterEndLabel}
+              </button>
+            </div>
+          )}
+
+          <p className="foot swipe-hint">Deslize para os lados para trocar de semestre.</p>
+        </div>
       </div>
-    </div>
+    </>
   )
 }
