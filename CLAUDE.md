@@ -23,8 +23,16 @@ A static website where Engenharia de Energia students at UFRGS mark the courses 
 ## Layout
 
 - `src/data/`: curriculum data only. `types.ts` is the generic model (degree → version → courses); `energia.ts` is the Engenharia de Energia data. A new degree is a new data file, not new code.
-- `src/engine/` (phase 2): pure planning rules (prerequisites, credit requirements, offering terms, alternatives, etapa, warnings, semester dates). No React, no storage, no `Date.now()` inside rules: pass "today" in. Every rule has tests.
-- UI code goes elsewhere in `src/` and calls the engine. UI components never reimplement a rule.
+- `src/engine/`: pure planning rules. No React, no storage, no `Date.now()` inside rules: pass "today" in. Every rule has tests.
+  - `semesters.ts`: semester labels and dates (which semesters are open or over).
+  - `curriculum.ts`: lookups built once from a curriculum (order, dependents, alternatives, credits needed).
+  - `rules.ts`: a `PlanContext` (curriculum + done courses + one plan) and every rule on it: prerequisites, credit requirements, offering terms, etapa, warnings, rows for the semester view, plan summary.
+  - `plans.ts`: pure operations on plans and app data (plan/unplan, create, duplicate, end of semester).
+- `src/storage/`: localStorage and backup files. Saved data carries `schemaVersion` and `curriculumVersion`; `parseSaved` validates, migrates and cleans anything loaded or imported.
+- `src/ui/`: React. `state.ts` (reducer + persistence), `text.ts` (Portuguese wording for engine results), `components/`, `screens/` (the four tabs), `sheets/` (course, plans, end of semester). `src/App.tsx` wires them together.
+- UI components never reimplement a rule: they call the engine and format the result.
+- `src/index.css`: design tokens from `docs/ui.md` in Tailwind's `@theme`, then component classes ported from the reference mockup (same class names). Reuse those classes; use Tailwind utilities for one-off layout.
+- Tests: engine and storage tests run in Node; `src/App.test.tsx` runs smoke tests of the main flows in jsdom.
 
 ## Conventions
 

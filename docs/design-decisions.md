@@ -34,13 +34,18 @@ Done courses are set once and shared by every plan. Each plan is a separate, edi
 - The first thing a new user does is mark every course they've already passed.
 - There is no "in progress" state. Courses you're taking now go in the plan's first semester, which is the current semester.
 - Done courses are global, not per plan. Changing them updates every plan, and any plan that breaks shows warnings.
+- Marking a course done takes it out of every plan (it can't be both done and planned). A toast says so.
 
 **Plans**
 
 - A user can have several plans. They can create, rename, duplicate and delete them.
 - Every plan starts at a semester the user chooses, labelled with real dates (2027/1, 2027/2, …).
+- **Plans grow automatically.** There's always one empty semester after the last one with courses. Planning something there creates the next empty one, and empty semesters at the end disappear on their own. There's no "add semester" button. The semester view can also step up to 4 empty semesters past the last one, so a student can leave a gap (exchange, a semester off) or reach a once-a-year course's next offering.
+- A first visit creates one empty plan, "Plano principal", starting at the first open semester, and opens on the done-courses screen.
 - **Start-semester options drop past semesters automatically.** From August 1, that year's /1 is no longer offered. From January 1, the previous year's /2 is no longer offered. On 2 Dec 2026 the first option is 2026/2, and from 1 Jan 2027 it's 2027/1.
 - **When a semester ends,** the app asks: "2026/2 terminou — marcar essas disciplinas como feitas?" Confirmed courses become done, and that semester is removed from the plans. The user unchecks any course they failed, and the plan warnings take over from there.
+  - The prompt lists the open plan's courses for that semester, pre-checked, plus any other courses that other plans had there, unchecked. Confirming removes the semester from every plan. Courses that weren't confirmed simply go back to unplanned.
+  - "Depois" postpones the prompt until the next visit. A finished semester with no courses in any plan is dropped without asking.
 - The planner assumes every planned course is passed when it checks later semesters.
 
 **Prerequisites**
@@ -86,9 +91,12 @@ The main flow: mark done courses, create a plan, then fill it one semester at a 
 
 **2. Plans list**
 
+- Lives in a bottom sheet opened from the plan pill in the top bar ("⚡ Plano principal ▾"). No extra nav tab.
 - Each plan card shows its name, start semester, estimated graduation semester and number of semesters.
 - Actions: new plan (choose start semester), rename, duplicate, delete, export, share.
-- **Compare plans:** graduation semester and average credits per semester, side by side.
+- **Compare plans:** every card shows graduation semester, number of semesters and average credits per semester in the same three boxes, so the plans line up for comparison.
+- Deleting asks for confirmation. The last plan can't be deleted.
+- Export / import are at the bottom of the same sheet.
 
 **3. Semester view** (one semester of one plan)
 
@@ -119,6 +127,7 @@ The main flow: mark done courses, create a plan, then fill it one semester at a 
 **7. Progress**
 
 - Mandatory credits done (and done plus planned), with markers at 62, 120, 160, 165 and 180 for the credit requirements.
+- Lives in the credits hero at the top of the done-courses screen ("Feitas"): a solid fill for done and a hatched fill for done plus the open plan. No separate screen.
 
 **8. Plan warnings**
 
@@ -128,8 +137,10 @@ The main flow: mark done courses, create a plan, then fill it one semester at a 
 **9. Saving and sharing**
 
 - Everything is stored on the device. There are no accounts.
-- **Export / import** a file for backup or moving to another device.
+- **Export / import** a file for backup or moving to another device. Importing replaces everything, after a confirmation.
 - **Share link:** a friend opens the plan read-only and can save a copy as one of their own plans.
+
+**Build order note (Dec 3, 2026).** The first release (the core) has everything above except slack, the interactive flowchart and the share link. Slack needs the same minimum-graduation calculation as the auto-plan, so it ships with it. Until then, the graduation estimate is the plan's last semester once every mandatory course is placed, and "Plano incompleto · faltam N" before that.
 
 ## Auto-plan
 
