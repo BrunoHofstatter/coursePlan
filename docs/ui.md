@@ -104,10 +104,11 @@ Keep motion short and functional, and turn it off under `prefers-reduced-motion`
 
 ## Layout
 
-- **Mobile-first column:** max width 460px, centred, 16px gutters. Leave 110px of bottom padding so the floating nav never covers content.
+- **Mobile-first column:** on phones (under 700px), max width 460px, centred, 16px gutters. Leave 110px of bottom padding so the floating nav never covers content.
 - **Top bar** (not sticky): a plan picker pill on the left ("⚡ Plano principal ▾", with the bolt in a `sun` circle) and the total credits done on the right ("60 cr feitos", a `solid` pill). Total credits done is always visible (design-decisions).
 - **Bottom nav:** floating, 14px above the bottom (plus the safe area), max 428px wide, radius 26px, `nav-bg`. It has four tabs: **Semestre, Caminho, Feitas, Avisos**. The active tab is a `sun` pill with `on-sun` text. The Avisos tab shows a `hot` count badge when there are warnings.
-- **Desktop (≥700px):** same centred column. Add two soft radial glows (`desk1` top-left, `desk2` bottom-right) so the page doesn't look empty. Don't build a separate desktop layout yet.
+- **Desktop (≥700px):** the page is no longer held to the phone column. The content fills the window width, with the same 16px gutters, so each screen can get its own desktop layout. Two soft radial glows (`desk1` top-left, `desk2` bottom-right) stay on the background. Bottom sheets keep their 460px width, and the bottom nav keeps its 428px width.
+- **Desktop layouts are in progress.** No screen has a desktop-specific layout yet; for now each one just stretches its mobile layout. When you build one, put it in a `@media (min-width:700px)` block, keep the phone layout unchanged, and ask Bruno before choosing a new pattern (for example, a side nav or multi-column card lists).
 
 ## Status encoding
 
@@ -250,4 +251,5 @@ A short confirmation after every plan change, e.g. "Termodinâmica A no plano de
 ## Not decided yet
 
 - **Light theme:** the Índigo palette (`public/ui-options/opus-5-5-b-indigo.html`) uses the same tokens and is the candidate if a light mode is wanted later. Its token values are in that file's `:root` block.
+- **Desktop layouts:** how each main screen (Semestre, Caminho, Feitas, Avisos) should use the wider window. See [Layout](#layout).
 - **Not mocked yet:** the plans list, compare plans, the auto-plan screen, the flowchart, the progress screen, the end-of-semester prompt and export/import. Build them from the components above, and ask Bruno before inventing a new pattern.
