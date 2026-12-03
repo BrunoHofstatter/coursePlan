@@ -100,120 +100,125 @@ export function SemesterScreen(props: SemesterScreenProps) {
   )
 
   return (
-    <div onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-      <section className="hero" aria-label={`Semestre ${label}`}>
-        <div className="hero-top">
-          <button
-            type="button"
-            className="navbtn"
-            disabled={i === 0}
-            onClick={() => onChangeSemester(i - 1)}
-            aria-label={i > 0 ? `Semestre anterior: ${semesterAt(ctx, i - 1)}` : 'Semestre anterior'}
-          >
-            <ChevronLeft size={24} strokeWidth={2.6} />
-          </button>
-          <div className="hero-sem">
-            <div className="k">Semestre</div>
-            <div className="s">{label}</div>
-            <div className="pips" aria-hidden>
-              {Array.from({ length: pips }, (_, k) => (
-                <i key={k} className={k === i ? 'on' : ''} />
-              ))}
+    // On wide screens `sem-side` is a sticky column next to the course lists (docs/ui.md → Layout).
+    <div className="sem-layout" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+      <div className="sem-side">
+        <section className="hero" aria-label={`Semestre ${label}`}>
+          <div className="hero-top">
+            <button
+              type="button"
+              className="navbtn"
+              disabled={i === 0}
+              onClick={() => onChangeSemester(i - 1)}
+              aria-label={i > 0 ? `Semestre anterior: ${semesterAt(ctx, i - 1)}` : 'Semestre anterior'}
+            >
+              <ChevronLeft size={24} strokeWidth={2.6} />
+            </button>
+            <div className="hero-sem">
+              <div className="k">Semestre</div>
+              <div className="s">{label}</div>
+              <div className="pips" aria-hidden>
+                {Array.from({ length: pips }, (_, k) => (
+                  <i key={k} className={k === i ? 'on' : ''} />
+                ))}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="navbtn"
+              disabled={i >= last}
+              onClick={() => onChangeSemester(i + 1)}
+              aria-label={i < last ? `Próximo semestre: ${semesterAt(ctx, i + 1)}` : 'Próximo semestre'}
+            >
+              <ChevronRight size={24} strokeWidth={2.6} />
+            </button>
+          </div>
+          <div className="stats">
+            <Gauge credits={credits} />
+            <div className="stack">
+              <div className="st-box">
+                <div className="k">Ao concluir</div>
+                <div className="v">
+                  {after === null ? 'Formatura 🎓' : `Etapa ${after}`}{' '}
+                  <span className={`stepchip ${goesUp ? '' : 'flat'}`}>{goesUp ? `sobe da ${before} ↑` : 'continua'}</span>
+                </div>
+              </div>
+              <div className="st-box">
+                <div className="k">Campus</div>
+                <div className="v" style={{ fontSize: 14 }}>
+                  {campusSummary(split)}
+                </div>
+                <div className="campusbar" aria-hidden>
+                  <i className="v1" style={{ flex: split.vale }} />
+                  <i className="c1" style={{ flex: split.centro }} />
+                </div>
+              </div>
             </div>
           </div>
-          <button
-            type="button"
-            className="navbtn"
-            disabled={i >= last}
-            onClick={() => onChangeSemester(i + 1)}
-            aria-label={i < last ? `Próximo semestre: ${semesterAt(ctx, i + 1)}` : 'Próximo semestre'}
-          >
-            <ChevronRight size={24} strokeWidth={2.6} />
+        </section>
+
+        {props.warningCount > 0 && (
+          <button type="button" className="warnstrip" onClick={props.onOpenWarnings}>
+            <span className="ic">
+              <TriangleAlert size={16} strokeWidth={2.2} aria-hidden />
+            </span>
+            <span>
+              {props.warningCount === 1
+                ? 'Uma disciplina do plano está com aviso'
+                : `${props.warningCount} disciplinas do plano estão com aviso`}{' '}
+              →
+            </span>
           </button>
-        </div>
-        <div className="stats">
-          <Gauge credits={credits} />
-          <div className="stack">
-            <div className="st-box">
-              <div className="k">Ao concluir</div>
-              <div className="v">
-                {after === null ? 'Formatura 🎓' : `Etapa ${after}`}{' '}
-                <span className={`stepchip ${goesUp ? '' : 'flat'}`}>{goesUp ? `sobe da ${before} ↑` : 'continua'}</span>
-              </div>
-            </div>
-            <div className="st-box">
-              <div className="k">Campus</div>
-              <div className="v" style={{ fontSize: 14 }}>
-                {campusSummary(split)}
-              </div>
-              <div className="campusbar" aria-hidden>
-                <i className="v1" style={{ flex: split.vale }} />
-                <i className="c1" style={{ flex: split.centro }} />
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {props.warningCount > 0 && (
-        <button type="button" className="warnstrip" onClick={props.onOpenWarnings}>
-          <span className="ic">
-            <TriangleAlert size={16} strokeWidth={2.2} aria-hidden />
-          </span>
-          <span>
-            {props.warningCount === 1
-              ? 'Uma disciplina do plano está com aviso'
-              : `${props.warningCount} disciplinas do plano estão com aviso`}{' '}
-            →
-          </span>
-        </button>
-      )}
-
-      <div className="trow">
-        <span className="legend-mini">Toque no ＋ para planejar</span>
-        <button type="button" className="switch" aria-pressed={showAll} onClick={props.onToggleShowAll}>
-          Mostrar todas
-          <span className="tr" />
-        </button>
-      </div>
-
-      <h2 className="sec">
-        Neste semestre{' '}
-        <span className="n">
-          {mine.length} · {credits} cr
-        </span>
-      </h2>
-      <div className="cards">
-        {mine.length ? mine.map(card) : <div className="empty">Nada planejado ainda. Escolha abaixo.</div>}
-      </div>
-
-      <h2 className="sec">
-        Disponíveis <span className="n">{available.length}</span>
-      </h2>
-      <div className="cards">
-        {available.length ? (
-          available.map(card)
-        ) : (
-          <div className="empty">Nenhuma outra disciplina liberada neste semestre.</div>
         )}
+
+        <div className="trow">
+          <span className="legend-mini">Toque no ＋ para planejar</span>
+          <button type="button" className="switch" aria-pressed={showAll} onClick={props.onToggleShowAll}>
+            Mostrar todas
+            <span className="tr" />
+          </button>
+        </div>
       </div>
 
-      {showAll ? (
-        <>
-          <h2 className="sec">
-            Bloqueadas <span className="n">{locked.length} · ordem do currículo</span>
-          </h2>
-          <div className="cards">{locked.map(card)}</div>
-        </>
-      ) : (
-        locked.length > 0 && (
-          <p className="foot">
-            {locked.length} {plural(locked.length, 'bloqueada escondida', 'bloqueadas escondidas')}. Ative “mostrar
-            todas” para ver o motivo de cada uma.
-          </p>
-        )
-      )}
-      <p className="foot">Deslize para os lados para trocar de semestre.</p>
+      <div className="sem-main">
+        <h2 className="sec">
+          Neste semestre{' '}
+          <span className="n">
+            {mine.length} · {credits} cr
+          </span>
+        </h2>
+        <div className="cards">
+          {mine.length ? mine.map(card) : <div className="empty">Nada planejado ainda. Escolha abaixo.</div>}
+        </div>
+
+        <h2 className="sec">
+          Disponíveis <span className="n">{available.length}</span>
+        </h2>
+        <div className="cards">
+          {available.length ? (
+            available.map(card)
+          ) : (
+            <div className="empty">Nenhuma outra disciplina liberada neste semestre.</div>
+          )}
+        </div>
+
+        {showAll ? (
+          <>
+            <h2 className="sec">
+              Bloqueadas <span className="n">{locked.length} · ordem do currículo</span>
+            </h2>
+            <div className="cards">{locked.map(card)}</div>
+          </>
+        ) : (
+          locked.length > 0 && (
+            <p className="foot">
+              {locked.length} {plural(locked.length, 'bloqueada escondida', 'bloqueadas escondidas')}. Ative “mostrar
+              todas” para ver o motivo de cada uma.
+            </p>
+          )
+        )}
+        <p className="foot swipe-hint">Deslize para os lados para trocar de semestre.</p>
+      </div>
     </div>
   )
 }

@@ -69,77 +69,79 @@ export function DoneScreen({ ctx, onSetDone }: DoneScreenProps) {
         Toque em tudo o que você já passou. Vale para todos os planos e dá para mudar depois.
       </p>
 
-      {etapas.map((e) => {
-        const courses = ctx.index.courses.filter((c) => c.etapa === e)
-        // An alternative group (e.g. Segurança do Trabalho) is one requirement, met by any of its courses.
-        const single = courses.filter((c) => !ctx.index.groupOf.has(c.code))
-        const alternatives = ctx.index.curriculum.alternatives.filter((g) =>
-          g.courses.some((code) => ctx.index.byCode.get(code)?.etapa === e),
-        )
-        const groupMet = (g: (typeof alternatives)[number]) => g.courses.some((code) => ctx.done.has(code))
-        const singlesDone = single.filter((c) => ctx.done.has(c.code)).length
-        const n = singlesDone + alternatives.filter(groupMet).length
-        const total = single.length + alternatives.length
-        const all = n === total
-        const onlyChoiceLeft = !all && singlesDone === single.length
-        return (
-          <section className="etapa" key={e} aria-labelledby={`etapa-${e}`}>
-            <div className="etapa-h">
-              <div className="t">
-                <b id={`etapa-${e}`}>Etapa {e}</b>
-                <span>
-                  {n} de {total} feitas
-                </span>
+      <div className="etapas">
+        {etapas.map((e) => {
+          const courses = ctx.index.courses.filter((c) => c.etapa === e)
+          // An alternative group (e.g. Segurança do Trabalho) is one requirement, met by any of its courses.
+          const single = courses.filter((c) => !ctx.index.groupOf.has(c.code))
+          const alternatives = ctx.index.curriculum.alternatives.filter((g) =>
+            g.courses.some((code) => ctx.index.byCode.get(code)?.etapa === e),
+          )
+          const groupMet = (g: (typeof alternatives)[number]) => g.courses.some((code) => ctx.done.has(code))
+          const singlesDone = single.filter((c) => ctx.done.has(c.code)).length
+          const n = singlesDone + alternatives.filter(groupMet).length
+          const total = single.length + alternatives.length
+          const all = n === total
+          const onlyChoiceLeft = !all && singlesDone === single.length
+          return (
+            <section className="etapa" key={e} aria-labelledby={`etapa-${e}`}>
+              <div className="etapa-h">
+                <div className="t">
+                  <b id={`etapa-${e}`}>Etapa {e}</b>
+                  <span>
+                    {n} de {total} feitas
+                  </span>
+                </div>
+                {all ? (
+                  <button type="button" className="pill" onClick={() => onSetDone(courses.map((c) => c.code), false)}>
+                    Desmarcar etapa
+                  </button>
+                ) : (
+                  !onlyChoiceLeft && (
+                    // Marks every course except alternatives: the student picks which one they took.
+                    <button type="button" className="pill solid" onClick={() => onSetDone(single.map((c) => c.code), true)}>
+                      Marcar etapa inteira
+                    </button>
+                  )
+                )}
               </div>
-              {all ? (
-                <button type="button" className="pill" onClick={() => onSetDone(courses.map((c) => c.code), false)}>
-                  Desmarcar etapa
-                </button>
-              ) : (
-                !onlyChoiceLeft && (
-                  // Marks every course except alternatives: the student picks which one they took.
-                  <button type="button" className="pill solid" onClick={() => onSetDone(single.map((c) => c.code), true)}>
-                    Marcar etapa inteira
-                  </button>
-                )
-              )}
-            </div>
-            <div className="tiles">
-              {courses.map((c) => {
-                const on = ctx.done.has(c.code)
-                return (
-                  <button
-                    type="button"
-                    key={c.code}
-                    className={`tile ${on ? 'on' : ''}`}
-                    aria-pressed={on}
-                    onClick={() => onSetDone([c.code], !on)}
-                  >
-                    <span className="tc">{on && <Check strokeWidth={3} aria-hidden />}</span>
-                    <span className="tn">{c.name}</span>
-                    <span className="tm">
-                      {on ? 'Feita · ' : ''}
-                      {c.credits} cr{c.noOfficialCode ? '' : ` · ${c.code}`}
-                    </span>
-                  </button>
+              <div className="tiles">
+                {courses.map((c) => {
+                  const on = ctx.done.has(c.code)
+                  return (
+                    <button
+                      type="button"
+                      key={c.code}
+                      className={`tile ${on ? 'on' : ''}`}
+                      aria-pressed={on}
+                      onClick={() => onSetDone([c.code], !on)}
+                    >
+                      <span className="tc">{on && <Check strokeWidth={3} aria-hidden />}</span>
+                      <span className="tn">{c.name}</span>
+                      <span className="tm">
+                        {on ? 'Feita · ' : ''}
+                        {c.credits} cr{c.noOfficialCode ? '' : ` · ${c.code}`}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+              {alternatives.map((g) => {
+                const either = g.courses.length === 2 ? 'duas' : g.courses.length
+                return groupMet(g) ? (
+                  <p key={g.id} className="lead" style={{ fontSize: 12.5, marginTop: 8 }}>
+                    {g.name}: basta uma das {either}.
+                  </p>
+                ) : (
+                  <p key={g.id} className="lead" style={{ fontSize: 13, marginTop: 8, color: 'var(--color-ink)', fontWeight: 600 }}>
+                    {g.name}: basta uma das {either}. Toque na que você fez.
+                  </p>
                 )
               })}
-            </div>
-            {alternatives.map((g) => {
-              const either = g.courses.length === 2 ? 'duas' : g.courses.length
-              return groupMet(g) ? (
-                <p key={g.id} className="lead" style={{ fontSize: 12.5, marginTop: 8 }}>
-                  {g.name}: basta uma das {either}.
-                </p>
-              ) : (
-                <p key={g.id} className="lead" style={{ fontSize: 13, marginTop: 8, color: 'var(--color-ink)', fontWeight: 600 }}>
-                  {g.name}: basta uma das {either}. Toque na que você fez.
-                </p>
-              )
-            })}
-          </section>
-        )
-      })}
+            </section>
+          )
+        })}
+      </div>
     </>
   )
 }
