@@ -53,6 +53,7 @@ Dark only (`color-scheme: dark`). Components use these tokens, never raw hex val
 | `scrim` | `rgba(0,0,0,.6)` | Behind the bottom sheet |
 | `shadow` | `0 1px 0 rgba(255,255,255,.03), 0 10px 24px -16px rgba(0,0,0,.8)` | Cards, pills, stat boxes |
 | `desk1` / `desk2` | `#12302c` / `#2a2410` | Desktop-only background glows (see [Layout](#layout)) |
+| `top-bg` | `rgba(16,19,25,.92)` | Sticky header on desktop (≥1000px) |
 
 **Etapa colours.** These are used only for overview blocks and their legend, with `on-blk` `#15130a` text:
 
@@ -104,10 +105,22 @@ Keep motion short and functional, and turn it off under `prefers-reduced-motion`
 
 ## Layout
 
-- **Mobile-first column:** max width 460px, centred, 16px gutters. Leave 110px of bottom padding so the floating nav never covers content.
+- **Mobile-first column:** on phones (under 700px), max width 460px, centred, 16px gutters. Leave 110px of bottom padding so the floating nav never covers content.
 - **Top bar** (not sticky): a plan picker pill on the left ("⚡ Plano principal ▾", with the bolt in a `sun` circle) and the total credits done on the right ("60 cr feitos", a `solid` pill). Total credits done is always visible (design-decisions).
 - **Bottom nav:** floating, 14px above the bottom (plus the safe area), max 428px wide, radius 26px, `nav-bg`. It has four tabs: **Semestre, Caminho, Feitas, Avisos**. The active tab is a `sun` pill with `on-sun` text. The Avisos tab shows a `hot` count badge when there are warnings.
-- **Desktop (≥700px):** same centred column. Add two soft radial glows (`desk1` top-left, `desk2` bottom-right) so the page doesn't look empty. Don't build a separate desktop layout yet.
+- **Wider screens** use two extra breakpoints. Their rules live only in `min-width` media queries at the end of `src/index.css`, so the phone layout never changes. Check any change at 375px as well as on desktop.
+- **Tablet (≥700px):** the page widens to at most 1120px, centred, with 24px gutters. The bottom nav still floats at the bottom. Two soft radial glows (`desk1` top-left, `desk2` bottom-right) sit on the background.
+  - Semestre stays one column, centred, at most 600px wide. The "Deslize para os lados" hint is hidden.
+  - Caminho: towers are 140px wide, and the summary boxes have a fixed width instead of stretching.
+  - Feitas: the milestone boxes fill one row, and tiles are in 3 columns.
+  - Avisos: warning cards flow into 2 balanced columns (CSS columns, at least 400px each), so there are no gaps under short cards.
+  - Leads are capped at 68 characters per line.
+- **Desktop (≥1000px):**
+  - The **top bar becomes a sticky header** (`top-bg` background, extended to the window edges). The nav moves into its centre as a horizontal pill bar, with an icon and label side by side and the Avisos badge after the label. The plan pill stays on the left and the credits pill on the right. The nav keeps the same `nav-bg` bar and `sun` active pill.
+  - **Semestre has two columns:** a 360px sticky side column with the hero, the warning strip and the "Mostrar todas" row, and on the right the course lists, with cards in a grid of at least 300px per card (2 across at full width).
+  - **Feitas** shows etapas two side by side, with 3 tiles per row in each.
+  - The toast sits 28px from the bottom, since there is no bottom nav.
+- Bottom sheets keep their 460px width on every screen size.
 
 ## Status encoding
 
@@ -250,4 +263,5 @@ A short confirmation after every plan change, e.g. "Termodinâmica A no plano de
 ## Not decided yet
 
 - **Light theme:** the Índigo palette (`public/ui-options/opus-5-5-b-indigo.html`) uses the same tokens and is the candidate if a light mode is wanted later. Its token values are in that file's `:root` block.
+- **Desktop sheets:** the course and plans sheets are still bottom sheets on desktop. A centred dialog or a side panel may fit better there.
 - **Not mocked yet:** the plans list, compare plans, the auto-plan screen, the flowchart, the progress screen, the end-of-semester prompt and export/import. Build them from the components above, and ask Bruno before inventing a new pattern.

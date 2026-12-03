@@ -178,6 +178,25 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
             </span>
             <span className="nm">{plan.name}</span> <span aria-hidden>▾</span>
           </button>
+          {/* Floats at the bottom on phones; sits in this header on wide screens (docs/ui.md → Layout). */}
+          <nav className="nav" aria-label="Telas">
+            {TABS.map(({ id, label, Icon }) => (
+              <button
+                type="button"
+                key={id}
+                aria-current={tab === id ? 'page' : undefined}
+                onClick={() => go(id)}
+              >
+                <Icon strokeWidth={2} aria-hidden />
+                {label}
+                {id === 'avisos' && warnings.length > 0 && (
+                  <span className="bd" aria-label={`${warnings.length} ${plural(warnings.length, 'aviso', 'avisos')}`}>
+                    {warnings.length}
+                  </span>
+                )}
+              </button>
+            ))}
+          </nav>
           <span className="sp" />
           <span className="cr-pill">{doneCount} cr feitos</span>
         </header>
@@ -221,25 +240,6 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
           )}
         </main>
       </div>
-
-      <nav className="nav" aria-label="Telas" inert={modalOpen}>
-        {TABS.map(({ id, label, Icon }) => (
-          <button
-            type="button"
-            key={id}
-            aria-current={tab === id ? 'page' : undefined}
-            onClick={() => go(id)}
-          >
-            <Icon strokeWidth={2} aria-hidden />
-            {label}
-            {id === 'avisos' && warnings.length > 0 && (
-              <span className="bd" aria-label={`${warnings.length} ${plural(warnings.length, 'aviso', 'avisos')}`}>
-                {warnings.length}
-              </span>
-            )}
-          </button>
-        ))}
-      </nav>
 
       <Sheet
         open={sheetOpen && sheet?.kind === 'course'}
