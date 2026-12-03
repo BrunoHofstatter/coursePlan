@@ -1,6 +1,12 @@
 import { CircleCheck, TriangleAlert } from 'lucide-react'
 import { getCourse } from '../../engine/curriculum'
-import { earliestValidSemester, semesterAt, type PlanContext, type PlanWarning } from '../../engine/rules'
+import {
+  earliestValidSemester,
+  latestValidSemesterBefore,
+  semesterAt,
+  type PlanContext,
+  type PlanWarning,
+} from '../../engine/rules'
 import { reasonText } from '../text'
 
 interface WarningsScreenProps {
@@ -39,6 +45,19 @@ export function WarningsScreen({ ctx, warnings, onMove, onOpenCourse }: Warnings
           const label = semesterAt(ctx, w.semester)
           const to = earliestValidSemester(ctx, w.code, w.semester)
           const hasPrereqProblem = w.check.missing.length > 0
+          const hasCreditProblem = Boolean(w.check.credits && !w.check.credits.ok)
+          const hasTermProblem = !w.check.term.ok
+
+          // Direct fix when a single missing prerequisite isn't in the plan yet and fits in an earlier semester.
+          const quickPrereq =
+            w.check.missing.length === 1 && w.check.missing[0].plannedAt === null
+              ? (() => {
+                  const code = w.check.missing[0].code
+                  const prev = latestValidSemesterBefore(ctx, code, w.semester)
+                  return prev !== null ? { code, shortName: getCourse(ctx.index, code).shortName, semester: prev } : null
+                })()
+              : null
+
           return (
             <article className="wcard" key={w.code}>
               <div className="tape" />
@@ -52,15 +71,25 @@ export function WarningsScreen({ ctx, warnings, onMove, onOpenCourse }: Warnings
                   <>
                     <div className="flow">
                       <div className="grp">
-                        {w.check.missing.map((m) => (
-                          <div className="fc bad" key={m.code}>
-                            {getCourse(ctx.index, m.code).shortName}
-                            <small>
-                              {m.plannedAt === null ? 'fora do plano' : semesterAt(ctx, m.plannedAt)}
-                              {m.plannedAt === w.semester ? ' · mesmo semestre' : ''}
-                            </small>
-                          </div>
-                        ))}
+                        {w.check.missing.map((m) => {
+                          const targetSem = latestValidSemesterBefore(ctx, m.code, w.semester) ?? Math.max(0, w.semester - 1)
+                          const prereqCourse = getCourse(ctx.index, m.code)
+                          return (
+                            <button
+                              type="button"
+                              className="fc bad"
+                              key={m.code}
+                              onClick={() => onOpenCourse(m.code, targetSem)}
+                              aria-label={`Abrir ${prereqCourse.name} em ${semesterAt(ctx, targetSem)}`}
+                            >
+                              {prereqCourse.shortName}
+                              <small>
+                                {m.plannedAt === null ? 'fora do plano' : semesterAt(ctx, m.plannedAt)}
+                                {m.plannedAt === w.semester ? ' · mesmo semestre' : ''}
+                              </small>
+                            </button>
+                          )
+                        })}
                       </div>
                       <span className="ar" aria-hidden>
                         →
@@ -74,14 +103,35 @@ export function WarningsScreen({ ctx, warnings, onMove, onOpenCourse }: Warnings
                       Pré-requisitos têm que vir num semestre <b>anterior</b>.
                       {to !== null
                         ? ` Em ${semesterAt(ctx, to)} já dá.`
-                        : ' Coloque os que faltam no plano, ou marque como feitos.'}
+                        : ' Toque no pré-requisito acima para colocá-lo antes ou marcá-lo como feito.'}
                     </p>
                   </>
+                )}
+                {!hasPrereqProblem && hasCreditProblem && w.check.credits && (
+                  <p className="lead" style={{ fontSize: 13, margin: '10px 0 0' }}>
+                    Faltam {w.check.credits.required - w.check.credits.have} créditos antes de {label}: planeje mais
+                    disciplinas em semestres anteriores{to !== null ? ` ou mova para ${semesterAt(ctx, to)}` : ''}.
+                  </p>
+                )}
+                {!hasPrereqProblem && !hasCreditProblem && hasTermProblem && (
+                  <p className="lead" style={{ fontSize: 13, margin: '10px 0 0' }}>
+                    Essa disciplina só é oferecida em semestres /{w.check.term.offeredIn[0]}.
+                    {to !== null ? ` Em ${semesterAt(ctx, to)} já dá.` : ''}
+                  </p>
                 )}
                 <div className="wacts">
                   {to !== null && (
                     <button type="button" className="pill solid" onClick={() => onMove(w.code, to)}>
                       Mover para {semesterAt(ctx, to)}
+                    </button>
+                  )}
+                  {quickPrereq && (
+                    <button
+                      type="button"
+                      className={to === null ? 'pill solid' : 'pill'}
+                      onClick={() => onMove(quickPrereq.code, quickPrereq.semester)}
+                    >
+                      Planejar {quickPrereq.shortName} em {semesterAt(ctx, quickPrereq.semester)}
                     </button>
                   )}
                   <button type="button" className="pill" onClick={() => onOpenCourse(w.code, w.semester)}>

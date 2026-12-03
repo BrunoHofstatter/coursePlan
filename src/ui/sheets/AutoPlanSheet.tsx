@@ -1,9 +1,9 @@
-import { ArrowLeft, Lock, Minus, Plus } from 'lucide-react'
+import { ArrowDown, ArrowLeft, Minus, Pin, Plus, SlidersHorizontal } from 'lucide-react'
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { autoPlan, settingsForPlan, type AutoPlanOption, type AutoPlanResult, type OptionKind } from '../../engine/autoplan'
+import { autoPlan, loadOf, settingsForPlan, type AutoPlanOption, type AutoPlanResult, type OptionKind } from '../../engine/autoplan'
 import { getCourse, type CurriculumIndex } from '../../engine/curriculum'
 import { DEFAULT_PLAN_SETTINGS, MAX_CAP, MIN_CAP, type Plan, type PlanSettings } from '../../engine/model'
-import { uniqueName } from '../../engine/plans'
+import { stripAutoAdded, uniqueName } from '../../engine/plans'
 import { createContext, creditsIn, etapaAfter, remainingCourses, semesterAt, type PlanContext } from '../../engine/rules'
 import { addSemesters, semesterDiff, type SemesterId } from '../../engine/semesters'
 import { plural } from '../text'
@@ -14,7 +14,14 @@ interface AutoPlanSheetProps {
   /** Every plan, to pick a name that isn't taken. */
   plans: Plan[]
   onChangeSettings: (settings: PlanSettings) => void
+  /** Apply the chosen option in place to the current plan. */
+  onApply: (semesters: string[][], added: string[], settings: PlanSettings) => void
+  /** Save the chosen option as a brand-new plan. */
   onSave: (plan: Omit<Plan, 'id'>) => void
+  onOpenWarnings: () => void
+  /** Incremented by parent when phone Back should exit preview back to options. */
+  previewBackSignal?: number
+  onPreviewChange?: (inPreview: boolean) => void
   /** False while the sheet is closed (it stays mounted to slide away): nothing is computed then. */
   open: boolean
 }
@@ -48,20 +55,23 @@ function Stepper({ value, onChange, label, muted }: { value: number; onChange: (
   )
 }
 
-/** Per-semester credits and the etapa reached, as small bars, with a text version for screen readers. */
-function Bars({ ctx }: { ctx: PlanContext }) {
+/** Per-semester credits (in the active cap unit) and etapa reached, as small bars. */
+function Bars({ ctx, effectiveCredits }: { ctx: PlanContext; effectiveCredits: boolean }) {
   const n = ctx.plan.semesters.length
-  const max = Math.max(1, ...Array.from({ length: n }, (_, i) => creditsIn(ctx, i)))
+  const loads = Array.from({ length: n }, (_, i) =>
+    loadOf(ctx.index, ctx.plan.semesters[i] ?? [], { effectiveCredits }),
+  )
+  const max = Math.max(1, ...loads)
   const describe = (i: number) => {
     const etapa = etapaAfter(ctx, i)
-    return `${semesterAt(ctx, i)}: ${creditsIn(ctx, i)} créditos, ${etapa === null ? 'formatura' : `etapa ${etapa}`}`
+    return `${semesterAt(ctx, i)}: ${loads[i]} créditos${effectiveCredits ? ' efetivos' : ''}, ${etapa === null ? 'formatura' : `etapa ${etapa}`}`
   }
   return (
     <>
       <span className="sr-only">{Array.from({ length: n }, (_, i) => describe(i)).join('; ')}.</span>
       <span className="apbars" aria-hidden>
         {Array.from({ length: n }, (_, i) => {
-          const credits = creditsIn(ctx, i)
+          const credits = loads[i]
           const etapa = etapaAfter(ctx, i)
           return (
             <span key={i} className="apbar">
@@ -93,19 +103,39 @@ function blockedText(result: AutoPlanResult, index: CurriculumIndex): string {
   }
 }
 
-/** The auto-plan (docs/design-decisions.md → Auto-plan), opened from Caminho. */
-export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave, open }: AutoPlanSheetProps) {
+/** The auto-plan (docs/design-decisions.md → Auto-plan). */
+export function AutoPlanSheet({
+  ctx,
+  plans,
+  onChangeSettings,
+  onApply,
+  onSave,
+  onOpenWarnings,
+  previewBackSignal,
+  onPreviewChange,
+  open,
+}: AutoPlanSheetProps) {
   const plan = ctx.plan
   const settings = plan.settings ?? DEFAULT_PLAN_SETTINGS
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [showSemesters, setShowSemesters] = useState(false)
   const [chosen, setChosen] = useState<{ option: AutoPlanOption; settings: PlanSettings } | null>(null)
   const [name, setName] = useState('')
+  const optionsRef = useRef<HTMLHeadingElement>(null)
 
-  // Computing takes a moment on slow phones; the settings respond at once and the cards follow.
-  // While they're catching up, the cards can't be opened, so a choice always matches its settings.
-  const deferredCtx = useDeferredValue(ctx)
+  const remaining = remainingCourses(ctx).length
+  const canRecalculate = remaining === 0 && Boolean(plan.autoAdded?.length)
+
+  // When recalculating a previously auto-filled plan, strip auto-added courses and preserve manual ones.
+  const basePlan = useMemo(() => (canRecalculate ? stripAutoAdded(plan) : plan), [canRecalculate, plan])
+  const baseCtx = useMemo(
+    () => (canRecalculate ? createContext(ctx.index, ctx.done, basePlan) : ctx),
+    [canRecalculate, ctx, basePlan],
+  )
+
+  const deferredCtx = useDeferredValue(baseCtx)
   const deferredPlan = deferredCtx.plan
-  const computing = deferredCtx !== ctx
+  const computing = deferredCtx !== baseCtx
   const result = useMemo<AutoPlanResult>(
     () =>
       open
@@ -113,17 +143,23 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave, open }: Au
         : { options: [], feasible: true, lowerBound: { chain: 0, credits: 0 } },
     [open, ctx.index, deferredCtx, deferredPlan],
   )
-  // The settings the cards were computed with (they lag a moment behind the controls).
   const resultSettings = deferredPlan.settings ?? DEFAULT_PLAN_SETTINGS
 
-  // Moving between the options and a preview starts at the top, with focus on the way back.
   const top = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    onPreviewChange?.(chosen !== null)
     if (!chosen) return
-    top.current?.closest('.panel')?.scrollTo?.(0, 0)
+    top.current?.closest('.sh-scroll')?.scrollTo?.(0, 0)
     ;(top.current?.nextElementSibling as HTMLElement | null)?.focus()
-  }, [chosen])
-  const remaining = remainingCourses(ctx).length
+  }, [chosen, onPreviewChange])
+
+  const lastBackSignal = useRef(previewBackSignal ?? 0)
+  useEffect(() => {
+    if (previewBackSignal && previewBackSignal !== lastBackSignal.current) {
+      lastBackSignal.current = previewBackSignal
+      setChosen(null)
+    }
+  }, [previewBackSignal])
 
   const update = (patch: Partial<PlanSettings>) => onChangeSettings({ ...settings, ...patch })
   const setOverride = (semester: SemesterId, cap: number) => {
@@ -139,28 +175,45 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave, open }: Au
         : [...settings.locked, semester],
     })
 
-  // Semesters worth adjusting: the plan's own, those the options use, every semester with a saved
-  // lock or limit (so they can always be undone), plus one.
   const savedIndexes = [...settings.locked, ...Object.keys(settings.capOverrides)].map((s) => semesterDiff(plan.start, s))
-  const longest = Math.max(plan.semesters.length, ...result.options.map((o) => o.plan.semesters.length), ...savedIndexes.map((i) => i + 1))
+  const longest = Math.max(
+    basePlan.semesters.length,
+    ...result.options.map((o) => o.plan.semesters.length),
+    ...savedIndexes.map((i) => i + 1),
+  )
   const semesterRows = Array.from({ length: Math.max(longest + 1, 4) }, (_, i) => addSemesters(plan.start, i))
   const lockedCount = settings.locked.filter((s) => semesterDiff(plan.start, s) >= 0).length
   const overrideCount = Object.keys(settings.capOverrides).filter((s) => semesterDiff(plan.start, s) >= 0).length
 
   const ctxOf = (o: AutoPlanOption) => createContext(ctx.index, ctx.done, o.plan)
-  const unit = resultSettings.effectiveCredits ? 'cr (efetivos)' : 'cr'
+  const unit = resultSettings.effectiveCredits ? 'cr efetivos' : 'cr'
 
-  const save = (e: FormEvent) => {
+  const saveAsNew = (e: FormEvent) => {
     e.preventDefault()
     if (!chosen || !name.trim()) return
-    onSave({ name: name.trim(), start: plan.start, semesters: chosen.option.plan.semesters, settings: chosen.settings })
+    onSave({
+      name: name.trim(),
+      start: plan.start,
+      semesters: chosen.option.plan.semesters,
+      settings: chosen.settings,
+      autoAdded: [...chosen.option.added],
+    })
   }
+
+  const summaryBits = [
+    `até ${settings.cap} cr`,
+    settings.reserveEtapa10 ? 'Etapa 10 no fim' : null,
+    settings.maximizeOrdenamento ? 'ordenamento' : null,
+    settings.effectiveCredits ? 'cr efetivos' : null,
+    lockedCount ? `${lockedCount} ${plural(lockedCount, 'fixado', 'fixados')}` : null,
+  ].filter(Boolean)
 
   if (chosen) {
     const option = chosen.option
     const octx = ctxOf(option)
+    const eff = chosen.settings.effectiveCredits
     return (
-      <form onSubmit={save}>
+      <form onSubmit={saveAsNew} className="sh-body-wrap">
         <div ref={top} />
         <button type="button" className="mini" onClick={() => setChosen(null)}>
           <ArrowLeft aria-hidden /> Voltar às opções
@@ -170,17 +223,20 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave, open }: Au
         </h1>
         <p className="lead" style={{ marginTop: 6 }}>
           Formatura em {semesterAt(octx, option.graduation)}* · {semestersText(option.plan.semesters.length)}. As disciplinas
-          com borda tracejada são as que você já tinha colocado.
+          com borda tracejada são as que você colocou manualmente.
         </p>
         <div className="aplist">
           {option.plan.semesters.map((codes, i) => {
             const etapa = etapaAfter(octx, i)
+            const official = creditsIn(octx, i)
+            const effective = loadOf(ctx.index, codes, { effectiveCredits: eff })
+            const crText = eff && effective !== official ? `${effective} p/ limite · ${official} oficiais` : `${official} cr`
             return (
               <section key={i} className="apsem" aria-label={semesterAt(octx, i)}>
                 <div className="apsem-h">
                   <b>{semesterAt(octx, i)}</b>
                   <span>
-                    {creditsIn(octx, i)} cr · {etapa === null ? 'formatura' : `→ etapa ${etapa}`}
+                    {crText} · {etapa === null ? 'formatura' : `→ etapa ${etapa}`}
                   </span>
                 </div>
                 <div className="chips">
@@ -201,11 +257,18 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave, open }: Au
         </div>
         <p className="foot left">* Estimativa que conta só as disciplinas obrigatórias. Eletivas não entram na conta.</p>
         <label className="field">
-          <span>Nome do plano novo</span>
+          <span>Nome (se salvar como plano novo)</span>
           <input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
         </label>
-        <div className="cta">
-          <button type="submit" className="p" disabled={!name.trim()}>
+        <div className="cta cta-sticky cta-col">
+          <button
+            type="button"
+            className="p"
+            onClick={() => onApply(option.plan.semesters, [...option.added], chosen.settings)}
+          >
+            Aplicar em “{plan.name}”
+          </button>
+          <button type="submit" disabled={!name.trim()}>
             Salvar como plano novo
           </button>
         </div>
@@ -213,111 +276,145 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave, open }: Au
     )
   }
 
+  const fastestPreview = result.feasible && result.options[0] ? result.options[0] : null
+
   return (
-    <>
+    <div className="sh-body-wrap">
       <h1 className="sh-title">Plano automático</h1>
       <p className="lead" style={{ marginTop: 6 }}>
-        Completa o “{plan.name}” em volta do que você já colocou: nada do que você escolheu sai do lugar. Escolher uma
-        opção cria um plano novo.
+        {canRecalculate
+          ? `Recalcula “${plan.name}” mantendo fixas as disciplinas que você colocou manualmente.`
+          : `Completa “${plan.name}” em volta do que você já colocou: nada do que você escolheu sai do lugar.`}
       </p>
 
-      <h2 className="sec">
-        Ajustes <span className="n">salvos neste plano</span>
-      </h2>
-      <div className="formcard">
-        <div className="setrow">
-          <span>
-            <b>Créditos por semestre</b>
-            <small>O limite que o plano automático respeita.</small>
-          </span>
-          <Stepper value={settings.cap} label="créditos por semestre" onChange={(cap) => update({ cap })} />
-        </div>
-        <div className="setrow">
-          <span>
-            <b id="ap-ord">Maximizar ordenamento</b>
-            <small>Termina a etapa mais baixa o quanto antes, mesmo que custe um semestre.</small>
-          </span>
-          <button
-            type="button"
-            className="switch"
-            aria-pressed={settings.maximizeOrdenamento}
-            aria-labelledby="ap-ord"
-            onClick={() => update({ maximizeOrdenamento: !settings.maximizeOrdenamento })}
-          >
-            <span className="tr" />
-          </button>
-        </div>
-        <div className="setrow">
-          <span>
-            <b id="ap-eff">Créditos efetivos</b>
-            <small>Conta os Projetos Integradores como 2 créditos no limite (eles têm 2 de aula).</small>
-          </span>
-          <button
-            type="button"
-            className="switch"
-            aria-pressed={settings.effectiveCredits}
-            aria-labelledby="ap-eff"
-            onClick={() => update({ effectiveCredits: !settings.effectiveCredits })}
-          >
-            <span className="tr" />
-          </button>
-        </div>
+      <div className="ap-summary-bar">
+        <span className="ap-summary-txt">{summaryBits.join(' · ')}</span>
         <button
           type="button"
-          className="mini"
-          aria-expanded={showSemesters}
-          onClick={() => setShowSemesters((v) => !v)}
-          style={{ marginTop: 10 }}
+          className={`mini ${settingsOpen ? 'on' : ''}`}
+          aria-expanded={settingsOpen}
+          onClick={() => setSettingsOpen((v) => !v)}
         >
-          {showSemesters ? 'Esconder semestres' : 'Ajustar semestres'}
-          {(lockedCount > 0 || overrideCount > 0) &&
-            ` · ${[lockedCount && `${lockedCount} ${plural(lockedCount, 'travado', 'travados')}`, overrideCount && `${overrideCount} com limite próprio`].filter(Boolean).join(', ')}`}
+          <SlidersHorizontal aria-hidden /> {settingsOpen ? 'Fechar ajustes' : 'Ajustar'}
         </button>
-        {showSemesters && (
-          <div className="semsets">
-            <p className="legend-mini" style={{ margin: '10px 2px 4px' }}>
-              Travado = o plano automático não coloca nada nele. O número é o limite de créditos daquele semestre.
-            </p>
-            {semesterRows.map((s) => {
-              const isLocked = settings.locked.includes(s)
-              const cap = settings.capOverrides[s] ?? settings.cap
-              return (
-                <div key={s} className="semset">
-                  <b>{s}</b>
-                  <button
-                    type="button"
-                    className={`mini ${isLocked ? 'on' : ''}`}
-                    aria-pressed={isLocked}
-                    aria-label={`Travar ${s}`}
-                    onClick={() => toggleLock(s)}
-                  >
-                    <Lock aria-hidden /> {isLocked ? 'Travado' : 'Travar'}
-                  </button>
-                  <Stepper
-                    value={cap}
-                    muted={settings.capOverrides[s] === undefined}
-                    label={`limite de ${s}`}
-                    onChange={(v) => setOverride(s, v)}
-                  />
-                </div>
-              )
-            })}
-          </div>
-        )}
       </div>
 
-      <h2 className="sec">
+      {settingsOpen && (
+        <div className="formcard" style={{ marginTop: 8 }}>
+          <div className="setrow">
+            <span>
+              <b>Créditos por semestre</b>
+              <small>O limite que o plano automático respeita.</small>
+            </span>
+            <Stepper value={settings.cap} label="créditos por semestre" onChange={(cap) => update({ cap })} />
+          </div>
+          <div className="setrow">
+            <span>
+              <b id="ap-e10">Último semestre só para Etapa 10</b>
+              <small>Deixa TCC, Estágio e Segurança do Trabalho juntos no último semestre, sem outras disciplinas.</small>
+            </span>
+            <button
+              type="button"
+              className="switch"
+              aria-pressed={settings.reserveEtapa10}
+              aria-labelledby="ap-e10"
+              onClick={() => update({ reserveEtapa10: !settings.reserveEtapa10 })}
+            >
+              <span className="tr" />
+            </button>
+          </div>
+          <div className="setrow">
+            <span>
+              <b id="ap-ord">Maximizar ordenamento</b>
+              <small>Termina a etapa mais baixa o quanto antes, mesmo que custe um semestre.</small>
+            </span>
+            <button
+              type="button"
+              className="switch"
+              aria-pressed={settings.maximizeOrdenamento}
+              aria-labelledby="ap-ord"
+              onClick={() => update({ maximizeOrdenamento: !settings.maximizeOrdenamento })}
+            >
+              <span className="tr" />
+            </button>
+          </div>
+          <div className="setrow">
+            <span>
+              <b id="ap-eff">Créditos efetivos</b>
+              <small>Conta os Projetos Integradores como 2 créditos no limite (eles têm 2 de aula).</small>
+            </span>
+            <button
+              type="button"
+              className="switch"
+              aria-pressed={settings.effectiveCredits}
+              aria-labelledby="ap-eff"
+              onClick={() => update({ effectiveCredits: !settings.effectiveCredits })}
+            >
+              <span className="tr" />
+            </button>
+          </div>
+          <button
+            type="button"
+            className="mini"
+            aria-expanded={showSemesters}
+            onClick={() => setShowSemesters((v) => !v)}
+            style={{ marginTop: 10 }}
+          >
+            {showSemesters ? 'Esconder semestres' : 'Ajustar semestres'}
+            {(lockedCount > 0 || overrideCount > 0) &&
+              ` · ${[lockedCount && `${lockedCount} ${plural(lockedCount, 'fixado', 'fixados')}`, overrideCount && `${overrideCount} com limite próprio`].filter(Boolean).join(', ')}`}
+          </button>
+          {showSemesters && (
+            <div className="semsets">
+              <p className="legend-mini" style={{ margin: '10px 2px 4px' }}>
+                Fixado = o plano automático não coloca nada nele. O número é o limite de créditos daquele semestre.
+              </p>
+              {semesterRows.map((s) => {
+                const isLocked = settings.locked.includes(s)
+                const cap = settings.capOverrides[s] ?? settings.cap
+                return (
+                  <div key={s} className="semset">
+                    <b>{s}</b>
+                    <button
+                      type="button"
+                      className={`mini ${isLocked ? 'on' : ''}`}
+                      aria-pressed={isLocked}
+                      aria-label={`Fixar ${s}`}
+                      onClick={() => toggleLock(s)}
+                    >
+                      <Pin aria-hidden /> {isLocked ? 'Fixado' : 'Fixar'}
+                    </button>
+                    <Stepper
+                      value={cap}
+                      muted={settings.capOverrides[s] === undefined}
+                      label={`limite de ${s}`}
+                      onChange={(v) => setOverride(s, v)}
+                    />
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      <h2 className="sec" ref={optionsRef}>
         Opções <span className="n">{computing ? 'calculando…' : ''}</span>
       </h2>
-      {remaining === 0 && (
+      {remaining === 0 && !canRecalculate && (
         <p className="lead" style={{ marginBottom: 10 }}>
-          Este plano já tem todas as obrigatórias, e o plano automático não mexe no que você colocou. Para ver outros
-          caminhos, crie um plano novo e use o plano automático nele.
+          Este plano já tem todas as obrigatórias colocadas manualmente. Você pode mudar os ajustes acima (que também valem
+          para a folga) ou criar um plano novo para testar outros caminhos.
         </p>
       )}
       {!result.feasible ? (
         <div className="empty" role="status">
-          {blockedText(result, ctx.index)}
+          <p>{blockedText(result, ctx.index)}</p>
+          {result.blocked?.reason === 'warnings' && (
+            <button type="button" className="pill solid" style={{ marginTop: 12 }} onClick={onOpenWarnings}>
+              Ver avisos →
+            </button>
+          )}
         </div>
       ) : (
         <div className="apcards" aria-busy={computing}>
@@ -356,16 +453,31 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave, open }: Au
                     Ordenamento sem custo
                   </span>
                 )}
-                <Bars ctx={octx} />
+                <Bars ctx={octx} effectiveCredits={resultSettings.effectiveCredits} />
               </button>
             )
           })}
         </div>
       )}
       <p className="foot left">
-        * Estimativa que conta só as disciplinas obrigatórias. Eletivas não entram na conta. As barras mostram os
-        créditos de cada semestre e a etapa ao concluir.
+        * Estimativa que conta só as disciplinas obrigatórias. Eletivas não entram na conta. As barras mostram os{' '}
+        {resultSettings.effectiveCredits ? 'créditos efetivos' : 'créditos'} de cada semestre e a etapa ao concluir.
       </p>
-    </>
+
+      {settingsOpen && fastestPreview && (
+        <div className="ap-livebar">
+          <span>
+            Mais rápido: <b>{semesterAt(ctxOf(fastestPreview), fastestPreview.graduation)}</b> ({fastestPreview.plan.semesters.length} sem.)
+          </span>
+          <button
+            type="button"
+            className="mini"
+            onClick={() => optionsRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })}
+          >
+            Ver opções <ArrowDown size={14} aria-hidden />
+          </button>
+        </div>
+      )}
+    </div>
   )
 }

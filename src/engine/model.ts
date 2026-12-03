@@ -13,6 +13,11 @@ export interface Plan {
   semesters: string[][]
   /** Auto-plan settings for this plan. Missing means the defaults (`DEFAULT_PLAN_SETTINGS`). */
   settings?: PlanSettings
+  /**
+   * Course codes added by the auto-planner (not placed manually by the student).
+   * Kept so the student can tweak settings and recalculate while keeping manual choices fixed.
+   */
+  autoAdded?: string[]
 }
 
 /**
@@ -29,6 +34,8 @@ export interface PlanSettings {
   maximizeOrdenamento: boolean
   /** Count Projetos Integradores at their 2 class credits for the cap. */
   effectiveCredits: boolean
+  /** Reserve the final semester exclusively for remaining Etapa 10 requirements (TCC, Estágio, Segurança). */
+  reserveEtapa10: boolean
 }
 
 export const DEFAULT_PLAN_SETTINGS: PlanSettings = {
@@ -37,6 +44,7 @@ export const DEFAULT_PLAN_SETTINGS: PlanSettings = {
   locked: [],
   maximizeOrdenamento: false,
   effectiveCredits: false,
+  reserveEtapa10: true,
 }
 
 export const MIN_CAP = 4
@@ -47,4 +55,12 @@ export interface AppData {
   done: string[]
   plans: Plan[]
   activePlanId: string
+  /** Optional entry semester at UFRGS (e.g. "2025/1") used to number semesters across all plans. */
+  entrySemester?: SemesterId
+  /** ISO date (YYYY-MM-DD) until which the semester-end banner is snoozed. */
+  semesterEndSnoozedUntil?: string
+  /** ISO timestamp of the last backup export. */
+  lastExportedAt?: string
+  /** Count of meaningful edits since the last export (powers a gentle backup nudge). */
+  editsSinceExport?: number
 }

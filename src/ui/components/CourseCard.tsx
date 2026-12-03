@@ -1,9 +1,9 @@
-import { Check, Lock, MapPin, Plus, TriangleAlert, Zap } from 'lucide-react'
+import { ArrowRightLeft, Check, Lock, MapPin, Plus, TriangleAlert, Zap } from 'lucide-react'
 import type { Course } from '../../data/types'
 import type { ReactNode } from 'react'
 import type { RowStatus } from '../../engine/rules'
 import { slackShort, type SlackInfo } from '../slack'
-import { campusName } from '../text'
+import { campusName, creditsChipText } from '../text'
 import { Battery } from './Battery'
 
 interface CourseCardProps {
@@ -39,13 +39,17 @@ const LABEL: Record<RowStatus, ReactNode> = {
 /** Course card (docs/ui.md → Course card): body opens the course sheet, round button plans or unplans. */
 export function CourseCard({ course, status, semester, elsewhere, reason, slack, onOpen, onToggle }: CourseCardProps) {
   const inPlan = status === 'planned' || status === 'warning'
+  const isMove = !inPlan && status === 'available' && Boolean(elsewhere)
   const aria =
     status === 'locked'
       ? `${course.name} está bloqueada em ${semester}`
       : inPlan
         ? `Tirar ${course.name} de ${semester}`
-        : `Planejar ${course.name} em ${semester}`
-  const Icon = inPlan ? Check : status === 'locked' ? Lock : Plus
+        : isMove
+          ? `Mover ${course.name} de ${elsewhere} para ${semester}`
+          : `Planejar ${course.name} em ${semester}`
+  const Icon = inPlan ? Check : status === 'locked' ? Lock : isMove ? ArrowRightLeft : Plus
+  const slackUrgent = slack ? slack.semesters === 0 || slack.lateBy > 0 : false
 
   return (
     <div className={`card ${status === 'warning' ? 'warn' : status}`}>
@@ -53,7 +57,7 @@ export function CourseCard({ course, status, semester, elsewhere, reason, slack,
         <div className="lbl">{LABEL[status]}</div>
         <div className="nm">{course.name}</div>
         <div className="chips">
-          <span className="ch">{course.credits} créditos</span>
+          <span className="ch">{creditsChipText(course)}</span>
           <span className="ch">Etapa {course.etapa}</span>
           {course.campus && (
             <span className="ch">
@@ -62,8 +66,14 @@ export function CourseCard({ course, status, semester, elsewhere, reason, slack,
             </span>
           )}
           {slack && status !== 'locked' && (
-            <span className={`ch ${slack.semesters === 0 ? 'crit' : 'slack'}`}>
-              {slack.semesters === 0 ? <Zap fill="currentColor" strokeWidth={0} aria-hidden /> : <Battery semesters={slack.semesters} />}
+            <span className={`ch ${slackUrgent ? 'crit' : 'slack'}`}>
+              {slack.lateBy > 0 ? (
+                <TriangleAlert strokeWidth={2.4} aria-hidden />
+              ) : slack.semesters === 0 ? (
+                <Zap fill="currentColor" strokeWidth={0} aria-hidden />
+              ) : (
+                <Battery semesters={slack.semesters} />
+              )}
               {slackShort(slack)}
             </span>
           )}
@@ -78,13 +88,13 @@ export function CourseCard({ course, status, semester, elsewhere, reason, slack,
       </button>
       <button
         type="button"
-        className="act"
+        className={`act ${isMove ? 'move' : ''}`}
         onClick={onToggle}
         disabled={status === 'locked'}
         aria-label={aria}
         aria-pressed={inPlan}
       >
-        <Icon strokeWidth={inPlan ? 3 : 2.6} />
+        <Icon strokeWidth={inPlan ? 3 : 2.5} />
       </button>
     </div>
   )

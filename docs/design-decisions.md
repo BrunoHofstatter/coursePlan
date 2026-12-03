@@ -43,9 +43,11 @@ Done courses are set once and shared by every plan. Each plan is a separate, edi
 - **Plans grow automatically.** There's always one empty semester after the last one with courses. Planning something there creates the next empty one, and empty semesters at the end disappear on their own. There's no "add semester" button. The semester view can also step up to 4 empty semesters past the last one, so a student can leave a gap (exchange, a semester off) or reach a once-a-year course's next offering.
 - A first visit creates one empty plan, "Plano principal", starting at the first open semester, and opens on the done-courses screen.
 - **Start-semester options drop past semesters automatically.** From August 1, that year's /1 is no longer offered. From January 1, the previous year's /2 is no longer offered. On 2 Dec 2026 the first option is 2026/2, and from 1 Jan 2027 it's 2027/1.
-- **When a semester ends,** the app asks: "2026/2 terminou — marcar essas disciplinas como feitas?" Confirmed courses become done, and that semester is removed from the plans. The user unchecks any course they failed, and the plan warnings take over from there.
-  - The prompt lists the open plan's courses for that semester, pre-checked, plus any other courses that other plans had there, unchecked. Confirming removes the semester from every plan. Courses that weren't confirmed simply go back to unplanned.
-  - "Depois" postpones the prompt until the next visit. A finished semester with no courses in any plan is dropped without asking.
+- **When a semester ends,** a dismissible banner on the semester screen offers: "2026/2 terminou — marcar disciplinas feitas?". Tapping it opens the confirmation sheet, which names the active plan (and lets the user switch which plan they actually followed if several had courses in that semester). Confirmed courses become done, and that semester is removed from the plans. The user unchecks any course they failed, and the plan warnings take over from there.
+  - The sheet lists the chosen plan's courses for that semester, pre-checked, plus any other courses that other plans had there, unchecked, and summarizes approved vs. to-replan counts before confirming. Confirming with zero courses approved asks for a second tap. Confirming removes the semester from every plan. Courses that weren't confirmed simply go back to unplanned.
+  - "Lembrar depois" snoozes the banner for 7 days (saved on the device), while keeping an "Encerrar 2026/2" entry reachable if the user wants to resolve it sooner. A finished semester with no courses in any plan is dropped without asking.
+- **Semester numbering:** an optional student-level setting lets the user indicate which semester of the degree they entered (e.g. "Qual semestre é 2026/2?"), labelling every semester across all plans as "4º sem · 2026/2", "5º sem · 2027/1", etc. When unset, semesters are numbered relative to the plan ("1º sem", "2º sem", …).
+- **Undo:** every state-changing action (marking/unmarking done, planning/unplanning/moving, applying an auto-plan, closing a semester) shows a toast with a "Desfazer" button that restores the previous state across all plans. Unmarking a full etapa asks for confirmation first.
 - The planner assumes every planned course is passed when it checks later semesters.
 
 **Prerequisites**
@@ -86,37 +88,38 @@ The main flow: mark done courses, create a plan, then fill it one semester at a 
 
 **1. Done courses (setup)**
 
-- The full curriculum grouped by etapa, with a tap to mark each course done. Quick actions like "marcar etapa inteira" help.
-- Total credits done is shown at the top. This screen can be edited later.
+- Starts with a clear prompt explaining that only passed courses go here (in-progress courses belong in the current semester of the plan), plus a handoff button ("Pronto, planejar 2026/2 →").
+- Total credits done (and done plus planned) is shown at the top, flagging pending Estágio/TCC when official credits reach 230. Credit-requirement milestones are not shown on this screen.
+- The full curriculum grouped by etapa, with search by name/code and tap-to-mark tiles. Quick actions like "marcar etapa inteira" help; fully completed etapas collapse into a single expandable row, and "desmarcar etapa" asks for confirmation.
 
 **2. Plans list**
 
-- Lives in a bottom sheet opened from the plan pill in the top bar ("⚡ Plano principal ▾"). No extra nav tab.
-- Each plan card shows its name, start semester, estimated graduation semester and number of semesters.
-- Actions: new plan (choose start semester), rename, duplicate, delete, export, share.
-- **Compare plans:** every card shows graduation semester, number of semesters and average credits per semester in the same three boxes, so the plans line up for comparison.
+- Lives in a bottom sheet opened from the plan pill in the top bar. No extra nav tab.
+- Each plan card shows its name, start semester, and aligned boxes for graduation semester (or "Revisar N avisos" when broken), number of semesters, average credits and peak semester credits (`Máx`) for direct comparison.
+- Actions: new plan (choose start semester), plus rename, duplicate and delete inside a compact menu per plan.
 - Deleting asks for confirmation. The last plan can't be deleted.
-- Export / import are at the bottom of the same sheet.
+- Student-level semester numbering and Export / import (showing backup date and plan names before replacing) live at the bottom of the same sheet.
 
 **3. Semester view** (one semester of one plan)
 
-- Header: semester label, credits planned, "Ao concluir: etapa X", and a campus summary ("3 no Vale, 2 no Centro").
-- **Available courses** are listed by default. Each row shows credits, etapa, campus and slack.
-- A **"mostrar todas"** toggle also shows locked courses, greyed out and in curriculum order.
-- Each available course has two actions: **ver pré-requisitos** and **ver o que libera**.
-- A locked course says why it's locked, for example "Falta: Circuitos I" or "Precisa de 120 créditos (você terá 98)". Its prerequisites button lists every requirement, marked as have (done or planned earlier) or missing.
-- Tap to mark a course as planned for this semester. Move to the previous or next semester with buttons or a swipe.
+- Header: semester number + label (tagged "Atual" on the current open term), credits planned, "Ao concluir: etapa X", and a campus summary ("3 no Vale, 2 no Centro", or "Sem aulas presenciais" when only Estágio/TCC). A compact sticky bar keeps semester and credits visible while scrolling.
+- **Available courses** are listed by default. Each row shows credits (or hours for Estágio/TCC), etapa, campus and slack. Courses already planned in a later semester show a move action instead of a plain "+".
+- A **"mostrar todas"** toggle sits at the bottom right after Available courses, paired with the count of hidden locked courses, to show locked courses greyed out in curriculum order.
+- A locked course says why it's locked, for example "Falta: Circuitos I" or "Precisa de 120 créditos (você terá 98)".
+- Tap to mark a course as planned for this semester. Move to the previous or next semester with buttons, tappable pips/picker, or an interactive horizontal swipe.
 
 **4. Course sheet** (opens from any course, anywhere)
 
-- Name, credits, official etapa, campus, and status (done, planned in a given semester, available, or locked).
-- Prerequisites (with have / missing marks) and the full chain of everything it unlocks.
-- Slack, explained in plain words. For example, "Pode adiar 2 semestres sem atrasar a formatura", or "Crítica: atrasar atrasa a formatura".
+- Name, credits (or hours), official etapa, campus, and offering term **only when not offered every semester**.
+- Status banner is shown only when non-obvious (warning, locked, done, or planned in another semester); omitted for normal available or planned-here courses.
+- Section order: **Pré-requisitos** (with have/missing marks; tapping opens the prerequisite at its latest valid earlier semester) → **O que ela libera** (direct unlocks only; tapping opens at its earliest valid later semester) → **Folga** (explained in plain words, including when a semester is already past the slack limit or when warnings hide slack).
+- Drilling into prerequisites or unlocks maintains an in-sheet back stack, and browser/phone Back closes sheets or pops one level cleanly.
+- Sticky bottom CTA with a **"Mover para…"** semester picker for planned courses, earliest-valid-semester shortcut for locked courses, and an alternative swap action for Segurança do Trabalho.
 
 **5. Overview** (the "bigger view")
 
-- Every semester of the plan side by side, with planned courses, credits, the etapa reached, and the graduation semester at the end.
-- On phones, semesters scroll sideways as columns.
+- Every semester of the plan side by side, with semester number, planned courses, credits, the etapa reached, and the graduation semester at the end (or "Revisar N avisos" when the plan has warnings).
+- On phones, semesters scroll sideways as columns and open on the active semester. No critical ⚡ badges on blocks, and no text legend (keep only the E1–E10 colour chips).
 
 **6. Interactive flowchart**
 
@@ -126,32 +129,34 @@ The main flow: mark done courses, create a plan, then fill it one semester at a 
 
 **7. Progress**
 
-- Mandatory credits done (and done plus planned), with markers at 62, 120, 160, 165 and 180 for the credit requirements.
-- Lives in the credits hero at the top of the done-courses screen ("Feitas"): a solid fill for done and a hatched fill for done plus the open plan. No separate screen.
+- Mandatory credits done (and done plus planned) live in the credits hero at the top of the done-courses screen ("Feitas"): a solid fill for done and a hatched fill for done plus the open plan. No separate screen.
 
 **8. Plan warnings**
 
 - If done courses change, or a course is moved so its prerequisites are no longer met, the affected courses are flagged with the reason. Nothing is deleted silently.
+- A plan with warnings never displays a valid graduation date until resolved.
+- Missing-prerequisite boxes on Avisos are tappable with direct recovery actions (plan earlier or inspect/mark done), and credit/offering-term warnings show actionable guidance too.
 - Going over the credit cap while planning by hand is allowed. The cap only applies to the auto-plan.
 
 **9. Saving and sharing**
 
-- Everything is stored on the device. There are no accounts.
-- **Export / import** a file for backup or moving to another device. Importing replaces everything, after a confirmation.
+- Everything is stored on the device (with PWA manifest + `navigator.storage.persist()` + gentle backup nudges to guard against iOS Safari eviction). There are no accounts.
+- **Export / import** a file for backup or moving to another device. Importing replaces everything after a confirmation showing backup date and plan names, and explicitly warns if browser storage is blocked.
 - **Share link:** a friend opens the plan read-only and can save a copy as one of their own plans.
 
 **Build order note (Dec 3, 2026).** The first release (the core) has everything above except slack, the interactive flowchart and the share link. Slack needs the same minimum-graduation calculation as the auto-plan, so it ships with it. Until then, the graduation estimate is the plan's last semester once every mandatory course is placed, and "Plano incompleto · faltam N" before that.
 
 ## Auto-plan
 
-The auto-plan fills the rest of a plan around what the user already chose and suggests a few paths to graduation. Choosing one creates a **new plan**, so nothing is overwritten.
+The auto-plan fills the rest of a plan around what the user already chose and suggests a few paths to graduation. The student can **apply an option to the current plan** (protected by Undo) or **save it as a new plan**. Plans remember which courses were auto-added so the student can tweak settings and recalculate later around their manual placements.
 
 **Inputs (set on the auto-plan screen)**
 
 - **Credit cap per semester:** one default for the plan (for example 28) that the user can edit, plus optional overrides on individual semesters, such as a lighter semester for research or an internship.
 - **Lock semesters:** pick semesters the auto-plan must not add anything to, for example "next semester is already final".
-- **Maximizar ordenamento** toggle.
-- **Effective credits** toggle, which counts the Projetos Integradores as 2 credits for the cap.
+- **Último semestre só para Etapa 10** toggle (**on by default**): holds remaining Etapa 10 requirements (TCC, Estágio, Segurança do Trabalho) exclusively for the final semester, with no Etapa 1–9 courses sharing it.
+- **Maximizar ordenamento** toggle (preserved across balanced and +1 semester options as well).
+- **Effective credits** toggle, which counts the Projetos Integradores as 2 credits for the cap (and displays the cap unit consistently in bars and previews, noting official credits where they differ).
 
 **Fixed rules**
 

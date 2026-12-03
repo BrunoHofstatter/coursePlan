@@ -2,9 +2,11 @@ import { MAX_SLACK, type SlackResult } from '../engine/slack'
 
 /** Slack of one course, seen from a given semester. */
 export interface SlackInfo {
-  /** Semesters it can still slip from that semester. 0 = crítica. */
+  /** Semesters it can still slip from that semester. 0 = crítica (or already late when `lateBy > 0`). */
   semesters: number
-  /** True when the real slack may be more than shown (the engine stops counting at MAX_SLACK). */
+  /** Semesters by which taking the course in the viewed semester ALREADY delays graduation (0 when on time). */
+  lateBy: number
+  /** True when slack exceeds `MAX_SLACK` and should be displayed as "4+". */
   atLeast: boolean
   /** The latest semester index it can be in without delaying graduation. */
   latest: number
@@ -17,20 +19,25 @@ export interface SlackInfo {
 export function slackAt(result: SlackResult | null, code: string, i: number): SlackInfo | null {
   const latest = result?.latest.get(code)
   if (latest === undefined) return null
-  const capped = result!.slack.get(code) === MAX_SLACK
-  const semesters = Math.max(0, latest - i)
-  return { semesters, atLeast: capped && semesters >= MAX_SLACK, latest }
+  const diff = latest - i
+  if (diff < 0) return { semesters: 0, lateBy: -diff, atLeast: false, latest }
+  const atLeast = diff > MAX_SLACK
+  return { semesters: atLeast ? MAX_SLACK : diff, lateBy: 0, atLeast, latest }
 }
 
-/** "crítica", "pode adiar 2 sem.", "pode adiar 4+ sem." */
+/** "Crítica", "atrasa 1 sem.", "pode adiar 2 sem.", "pode adiar 4+ sem." */
 export function slackShort(s: SlackInfo): string {
+  if (s.lateBy > 0) return `atrasa ${s.lateBy} sem.`
   if (s.semesters === 0) return 'Crítica'
   return `pode adiar ${s.semesters}${s.atLeast ? '+' : ''} sem.`
 }
 
 /** "Crítica: atrasar atrasa a formatura." / "Pode adiar 2 semestres sem atrasar a formatura." */
 export function slackLong(s: SlackInfo): string {
+  if (s.lateBy > 0) {
+    return `Aqui já atrasa a formatura em ${s.lateBy} ${s.lateBy === 1 ? 'semestre' : 'semestres'}.`
+  }
   if (s.semesters === 0) return 'Crítica: atrasar atrasa a formatura.'
-  const n = `${s.semesters}${s.atLeast ? ' ou mais' : ''}`
-  return `Pode adiar ${n} ${s.semesters === 1 && !s.atLeast ? 'semestre' : 'semestres'} sem atrasar a formatura.`
+  if (s.atLeast) return `Pode adiar mais de ${MAX_SLACK} semestres sem atrasar a formatura.`
+  return `Pode adiar ${s.semesters} ${s.semesters === 1 ? 'semestre' : 'semestres'} sem atrasar a formatura.`
 }

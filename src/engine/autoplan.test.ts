@@ -227,6 +227,31 @@ describe('autoPlan options', () => {
     const nearlyDone = autoPlan(index, etapas(1, 2, 3, 4, 5, 6, 7, 8, 9), plan('2027/1'), S28)
     expect(nearlyDone.options.map((o) => o.kind)).not.toContain('extra')
   })
+
+  it('with reserveEtapa10, keeps all remaining Etapa 10 items alone in the final semester', () => {
+    const settings: AutoPlanSettings = { cap: 28, reserveEtapa10: true }
+    const r = autoPlan(index, BRUNO, plan('2027/1'), settings)
+    expect(r.feasible).toBe(true)
+    for (const o of r.options) {
+      expectValid(BRUNO, o.plan, settings)
+      const last = o.plan.semesters[o.plan.semesters.length - 1]
+      expect(last.every((code) => getCourse(index, code).etapa === 10)).toBe(true)
+      expect(last).toContain('TCC')
+      expect(last).toContain('ESTAGIO')
+      expect(last.some((c) => c === 'ENG03055' || c === 'MED05011')).toBe(true)
+    }
+  })
+
+  it('with maximizeOrdenamento, +1 semestre preserves early etapa progress instead of stalling', () => {
+    const settings: AutoPlanSettings = { cap: 28, maximizeOrdenamento: true, reserveEtapa10: true }
+    const r = autoPlan(index, BRUNO, plan('2026/2'), settings)
+    const extra = r.options.find((o) => o.kind === 'extra')
+    expect(extra).toBeDefined()
+    const ctx = createContext(index, BRUNO, extra!.plan)
+    // Should leave Etapa 3 right after the first semester and Etapa 4 by semester 2 (not stall on E4 for 5 terms).
+    expect(etapaAfter(ctx, 0)).toBeGreaterThanOrEqual(4)
+    expect(etapaAfter(ctx, 1)).toBeGreaterThanOrEqual(5)
+  })
 })
 
 describe('courseSlack', () => {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import type { AppData, Plan, PlanSettings } from '../engine/model'
 import {
+  applyAutoPlanOption,
   applySemesterEnd,
   copyName,
   createPlan,
@@ -29,33 +30,48 @@ export type Action =
   | { type: 'createPlan'; id: string; name: string; start: SemesterId }
   /** A finished plan (e.g. an auto-plan option) becomes a new plan and is opened. */
   | { type: 'addPlan'; plan: Plan }
+  /** Applies an auto-plan option in place to the active plan (preserving undo via snapshot). */
+  | { type: 'applyAutoPlan'; id: string; semesters: string[][]; added: string[]; settings: PlanSettings }
   | { type: 'updateSettings'; id: string; settings: PlanSettings }
   | { type: 'renamePlan'; id: string; name: string }
   | { type: 'duplicatePlan'; id: string; newId: string }
   | { type: 'deletePlan'; id: string }
+  | { type: 'setEntrySemester'; semester: SemesterId | undefined }
+  | { type: 'snoozeSemesterEnd'; until: string }
+  | { type: 'markExported'; now: string }
+  /** Restores a prior snapshot (used by Undo). */
+  | { type: 'restore'; data: AppData }
   /** Replaces everything (import, or another tab saved). Past empty semesters are skipped as on load. */
   | { type: 'replaceAll'; data: AppData; today: Date }
   | { type: 'closeSemester'; semester: SemesterId; confirmed: string[]; today: Date }
   /** The date moved into a new semester while the page was open. */
   | { type: 'rollover'; today: Date }
 
+function bumpEdits(data: AppData): AppData {
+  return { ...data, editsSinceExport: (data.editsSinceExport ?? 0) + 1 }
+}
+
 export function reducer(data: AppData, action: Action): AppData {
   const active = getActivePlan(data)
   switch (action.type) {
     case 'setDone':
-      return setDone(data, action.codes, action.done, curriculum)
+      return bumpEdits(setDone(data, action.codes, action.done, curriculum))
     case 'togglePlanned':
-      return updatePlan(data, active.id, (p) => togglePlanned(p, action.code, action.semester))
+      return bumpEdits(updatePlan(data, active.id, (p) => togglePlanned(p, action.code, action.semester)))
     case 'moveCourse':
-      return updatePlan(data, active.id, (p) => placeCourse(p, action.code, action.semester))
+      return bumpEdits(updatePlan(data, active.id, (p) => placeCourse(p, action.code, action.semester)))
     case 'selectPlan':
       return data.plans.some((p) => p.id === action.id) ? { ...data, activePlanId: action.id } : data
     case 'createPlan': {
       const plan = createPlan(action.id, action.name, action.start)
-      return { ...data, plans: [...data.plans, plan], activePlanId: plan.id }
+      return bumpEdits({ ...data, plans: [...data.plans, plan], activePlanId: plan.id })
     }
     case 'addPlan':
-      return { ...data, plans: [...data.plans, action.plan], activePlanId: action.plan.id }
+      return bumpEdits({ ...data, plans: [...data.plans, action.plan], activePlanId: action.plan.id })
+    case 'applyAutoPlan':
+      return bumpEdits(
+        updatePlan(data, action.id, (p) => applyAutoPlanOption(p, action.semesters, action.added, action.settings)),
+      )
     case 'updateSettings':
       return updatePlan(data, action.id, (p) => ({ ...p, settings: action.settings }))
     case 'renamePlan':
@@ -64,16 +80,30 @@ export function reducer(data: AppData, action: Action): AppData {
       const source = data.plans.find((p) => p.id === action.id)
       if (!source) return data
       const copy = duplicatePlan(source, action.newId, copyName(data.plans, source.name))
-      return { ...data, plans: [...data.plans, copy], activePlanId: copy.id }
+      return bumpEdits({ ...data, plans: [...data.plans, copy], activePlanId: copy.id })
     }
     case 'deletePlan':
-      return deletePlan(data, action.id)
+      return bumpEdits(deletePlan(data, action.id))
+    case 'setEntrySemester': {
+      const next = { ...data }
+      if (action.semester) next.entrySemester = action.semester
+      else delete next.entrySemester
+      return next
+    }
+    case 'snoozeSemesterEnd':
+      return { ...data, semesterEndSnoozedUntil: action.until }
+    case 'markExported': {
+      const next = { ...data, lastExportedAt: action.now }
+      delete next.editsSinceExport
+      return next
+    }
+    case 'restore':
+      return action.data
     case 'replaceAll':
       return skipEmptyPastSemesters(action.data, action.today)
     case 'closeSemester':
-      return skipEmptyPastSemesters(
-        applySemesterEnd(data, action.semester, action.confirmed, curriculum),
-        action.today,
+      return bumpEdits(
+        skipEmptyPastSemesters(applySemesterEnd(data, action.semester, action.confirmed, curriculum), action.today),
       )
     case 'rollover':
       return skipEmptyPastSemesters(data, action.today)

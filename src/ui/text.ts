@@ -11,13 +11,26 @@ export function campusName(campus: Campus | null): string {
   return campus === 'vale' ? 'Vale' : campus === 'centro' ? 'Centro' : 'sem campus'
 }
 
-export function campusSummary(split: Record<Campus, number>): string {
+export function campusSummary(split: Record<Campus, number>, hasCourses = false): string {
   const parts = [split.vale && `${split.vale} no Vale`, split.centro && `${split.centro} no Centro`].filter(Boolean)
-  return parts.join(', ') || 'nenhuma aula'
+  if (parts.length) return parts.join(', ')
+  return hasCourses ? 'sem aulas presenciais' : 'nenhuma aula'
+}
+
+export function creditsChipText(course: Course): string {
+  if (course.credits === 0) return `${course.hours} h`
+  return `${course.credits} ${plural(course.credits, 'crédito', 'créditos')}`
 }
 
 export function offeringText(course: Course): string {
   return course.offeredIn.length === 2 ? 'sempre' : `/${course.offeredIn[0]}`
+}
+
+export function formatBackupDate(iso: string | undefined): string | null {
+  if (!iso) return null
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)
+  if (!m) return null
+  return `${m[3]}/${m[2]}/${m[1]}`
 }
 
 /** "Falta: Circuitos Elétricos I-C · Precisa de 120 créditos (você terá 98)". Empty when the check is ok. */
