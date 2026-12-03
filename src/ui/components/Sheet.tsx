@@ -9,7 +9,9 @@ interface SheetProps {
   children: ReactNode
 }
 
-const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])'
+// Visible, enabled tab stops only: a hidden file input must not count as the last one.
+const FOCUSABLE =
+  'button:not([disabled]):not([hidden]), [href], input:not([disabled]):not([hidden]):not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])'
 
 /**
  * Bottom sheet (docs/ui.md → Bottom sheet). Closes on Esc, the close button or the scrim,

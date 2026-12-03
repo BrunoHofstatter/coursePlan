@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { energia } from '../data/energia'
+import { indexCurriculum } from './curriculum'
 import type { AppData, Plan } from './model'
 import {
   applySemesterEnd,
@@ -6,6 +8,7 @@ import {
   deletePlan,
   nextPlanName,
   pendingSemesterEnd,
+  plansAffectedByDone,
   placeCourse,
   setDone,
   skipEmptyPastSemesters,
@@ -14,6 +17,7 @@ import {
   visibleSemesterCount,
 } from './plans'
 
+const index = indexCurriculum(energia)
 const plan = (id: string, start: string, semesters: string[][], name = id): Plan => ({ id, name, start, semesters })
 const day = (iso: string) => new Date(`${iso}T12:00:00`)
 
@@ -52,9 +56,16 @@ describe('app data operations', () => {
   }
 
   it('removes courses marked done from every plan', () => {
-    const next = setDone(data, ['X'], true)
+    const next = setDone(data, ['X'], true, index)
     expect(next.done).toEqual(['A', 'X'])
     expect(next.plans.map((p) => p.semesters)).toEqual([[['Y'], ['Z']], [['W']]])
+  })
+
+  it('drops the other Segurança course from plans when one is marked done', () => {
+    const seg: AppData = { done: [], plans: [plan('a', '2027/1', [['ENG03055', 'MAT01167']])], activePlanId: 'a' }
+    const next = setDone(seg, ['MED05011'], true, index)
+    expect(next.plans[0].semesters).toEqual([['MAT01167']])
+    expect(plansAffectedByDone(seg, ['MED05011'], index).map((p) => p.id)).toEqual(['a'])
   })
 
   it('never deletes the last plan, and picks a new active plan', () => {
@@ -72,7 +83,7 @@ describe('app data operations', () => {
   })
 
   it('closes a finished semester: confirmed become done, the semester leaves every plan', () => {
-    const next = applySemesterEnd(data, '2026/2', ['X'])
+    const next = applySemesterEnd(data, '2026/2', ['X'], index)
     expect(next.done).toEqual(['A', 'X'])
     expect(next.plans[0]).toMatchObject({ start: '2027/1', semesters: [['Z']] })
     expect(next.plans[1]).toMatchObject({ start: '2027/1', semesters: [] })

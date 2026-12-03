@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useState } from 'react'
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { energia } from '../data/energia'
 import { indexCurriculum } from '../engine/curriculum'
 import type { AppData } from '../engine/model'
@@ -17,7 +17,7 @@ import {
 } from '../engine/plans'
 import { createContext, type PlanContext } from '../engine/rules'
 import type { SemesterId } from '../engine/semesters'
-import { loadData, saveData, type LoadResult } from '../storage/storage'
+import { STORAGE_KEY, browserStore, loadData, parseSaved, saveData, type LoadResult } from '../storage/storage'
 
 /** The one curriculum this version of the app knows. */
 export const curriculum = indexCurriculum(energia)
@@ -31,14 +31,17 @@ export type Action =
   | { type: 'renamePlan'; id: string; name: string }
   | { type: 'duplicatePlan'; id: string; newId: string }
   | { type: 'deletePlan'; id: string }
-  | { type: 'replaceAll'; data: AppData }
+  /** Replaces everything (import, or another tab saved). Past empty semesters are skipped as on load. */
+  | { type: 'replaceAll'; data: AppData; today: Date }
   | { type: 'closeSemester'; semester: SemesterId; confirmed: string[]; today: Date }
+  /** The date moved into a new semester while the page was open. */
+  | { type: 'rollover'; today: Date }
 
 export function reducer(data: AppData, action: Action): AppData {
   const active = getActivePlan(data)
   switch (action.type) {
     case 'setDone':
-      return setDone(data, action.codes, action.done)
+      return setDone(data, action.codes, action.done, curriculum)
     case 'togglePlanned':
       return updatePlan(data, active.id, (p) => togglePlanned(p, action.code, action.semester))
     case 'moveCourse':
@@ -60,9 +63,14 @@ export function reducer(data: AppData, action: Action): AppData {
     case 'deletePlan':
       return deletePlan(data, action.id)
     case 'replaceAll':
-      return action.data
+      return skipEmptyPastSemesters(action.data, action.today)
     case 'closeSemester':
-      return skipEmptyPastSemesters(applySemesterEnd(data, action.semester, action.confirmed), action.today)
+      return skipEmptyPastSemesters(
+        applySemesterEnd(data, action.semester, action.confirmed, curriculum),
+        action.today,
+      )
+    case 'rollover':
+      return skipEmptyPastSemesters(data, action.today)
   }
 }
 
@@ -72,22 +80,54 @@ export interface AppState {
   /** The active plan seen against the done courses. */
   ctx: PlanContext
   loadStatus: LoadResult['status']
-  /** True once the browser has refused to save. */
-  saveFailed: boolean
+  /** True when changes aren't being saved (storage blocked, full, or protecting unreadable data). */
+  notSaving: boolean
 }
 
-/** App data loaded from and saved to localStorage. `today` is read once per page load. */
+/** App data loaded from and saved to localStorage, kept in sync with other open tabs. */
 export function useAppState(today: Date): AppState {
-  const [loaded] = useState(() => loadData(localStorage, curriculum, today))
+  const [store] = useState(browserStore)
+  const [loaded] = useState(() => loadData(store, curriculum, today))
   const [data, dispatch] = useReducer(reducer, loaded.data, (d) => skipEmptyPastSemesters(d, today))
   const [saveFailed, setSaveFailed] = useState(false)
+  /** Set when the data came from another tab's save, so it isn't written straight back. */
+  const fromOtherTab = useRef(false)
 
   useEffect(() => {
-    // Syncing to localStorage is an external side effect; its result is shown as a notice.
+    if (fromOtherTab.current) {
+      fromOtherTab.current = false
+      return
+    }
+    if (!store || !loaded.canSave) return
+    // Syncing to localStorage is an external side effect; a failure is shown as a notice.
     // oxlint-disable-next-line react/set-state-in-effect
-    if (!saveData(localStorage, data, curriculum, new Date())) setSaveFailed(true)
-  }, [data])
+    if (!saveData(store, data, curriculum, new Date())) setSaveFailed(true)
+  }, [data, store, loaded.canSave])
+
+  // Another tab saved: take its data instead of overwriting it with this tab's older copy.
+  useEffect(() => {
+    if (!store || !loaded.canSave) return
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== STORAGE_KEY || e.newValue === null) return
+      try {
+        const parsed = parseSaved(JSON.parse(e.newValue), curriculum)
+        if (!parsed.ok) return
+        fromOtherTab.current = true
+        dispatch({ type: 'replaceAll', data: parsed.data, today: new Date() })
+      } catch {
+        // ignore unreadable writes from other tabs
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [store, loaded.canSave])
 
   const ctx = useMemo(() => createContext(curriculum, data.done, getActivePlan(data)), [data])
-  return { data, dispatch, ctx, loadStatus: loaded.status, saveFailed }
+  return {
+    data,
+    dispatch,
+    ctx,
+    loadStatus: loaded.status,
+    notSaving: saveFailed || !loaded.canSave,
+  }
 }

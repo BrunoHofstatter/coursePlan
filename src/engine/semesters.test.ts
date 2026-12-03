@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   addSemesters,
   firstOpenSemester,
+  isSemesterId,
   isSemesterOver,
   semesterDiff,
   startSemesterOptions,
@@ -29,6 +30,13 @@ describe('semesters', () => {
     expect(isSemesterOver('2026/2', day('2026-12-31'))).toBe(false)
     expect(isSemesterOver('2026/2', day('2027-01-01'))).toBe(true)
     expect(isSemesterOver('2027/1', day('2027-01-01'))).toBe(false)
+  })
+
+  it('only accepts semester labels in the supported range', () => {
+    expect(isSemesterId('2027/1')).toBe(true)
+    expect(isSemesterId('0999/1')).toBe(false)
+    expect(isSemesterId('2027/3')).toBe(false)
+    expect(addSemesters('0999/2', 1)).toBe('1000/1')
   })
 
   it('offers start semesters from the first open one', () => {

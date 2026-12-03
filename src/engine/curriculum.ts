@@ -38,6 +38,16 @@ export function indexCurriculum(curriculum: Curriculum): CurriculumIndex {
   return { curriculum, courses, byCode, order, groupOf, dependents, requiredCredits }
 }
 
+/** The given codes plus the other courses of their alternative groups (which they make unnecessary). */
+export function withAlternatives(index: CurriculumIndex, codes: Iterable<string>): string[] {
+  const out = new Set<string>()
+  for (const code of codes) {
+    out.add(code)
+    for (const other of index.groupOf.get(code)?.courses ?? []) out.add(other)
+  }
+  return [...out]
+}
+
 export function getCourse(index: CurriculumIndex, code: string): Course {
   const c = index.byCode.get(code)
   if (!c) throw new Error(`Unknown course: ${code}`)

@@ -71,27 +71,38 @@ export function DoneScreen({ ctx, onSetDone }: DoneScreenProps) {
 
       {etapas.map((e) => {
         const courses = ctx.index.courses.filter((c) => c.etapa === e)
-        const n = courses.filter((c) => ctx.done.has(c.code)).length
-        const all = n === courses.length
+        // An alternative group (e.g. Segurança do Trabalho) is one requirement, met by any of its courses.
+        const single = courses.filter((c) => !ctx.index.groupOf.has(c.code))
         const alternatives = ctx.index.curriculum.alternatives.filter((g) =>
           g.courses.some((code) => ctx.index.byCode.get(code)?.etapa === e),
         )
+        const groupMet = (g: (typeof alternatives)[number]) => g.courses.some((code) => ctx.done.has(code))
+        const singlesDone = single.filter((c) => ctx.done.has(c.code)).length
+        const n = singlesDone + alternatives.filter(groupMet).length
+        const total = single.length + alternatives.length
+        const all = n === total
+        const onlyChoiceLeft = !all && singlesDone === single.length
         return (
           <section className="etapa" key={e} aria-labelledby={`etapa-${e}`}>
             <div className="etapa-h">
               <div className="t">
                 <b id={`etapa-${e}`}>Etapa {e}</b>
                 <span>
-                  {n} de {courses.length} feitas
+                  {n} de {total} feitas
                 </span>
               </div>
-              <button
-                type="button"
-                className={`pill ${all ? '' : 'solid'}`}
-                onClick={() => onSetDone(courses.map((c) => c.code), !all)}
-              >
-                {all ? 'Desmarcar etapa' : 'Marcar etapa inteira'}
-              </button>
+              {all ? (
+                <button type="button" className="pill" onClick={() => onSetDone(courses.map((c) => c.code), false)}>
+                  Desmarcar etapa
+                </button>
+              ) : (
+                !onlyChoiceLeft && (
+                  // Marks every course except alternatives: the student picks which one they took.
+                  <button type="button" className="pill solid" onClick={() => onSetDone(single.map((c) => c.code), true)}>
+                    Marcar etapa inteira
+                  </button>
+                )
+              )}
             </div>
             <div className="tiles">
               {courses.map((c) => {
@@ -114,11 +125,18 @@ export function DoneScreen({ ctx, onSetDone }: DoneScreenProps) {
                 )
               })}
             </div>
-            {alternatives.map((g) => (
-              <p key={g.id} className="lead" style={{ fontSize: 12.5, marginTop: 8 }}>
-                {g.name}: basta uma das {g.courses.length === 2 ? 'duas' : g.courses.length}.
-              </p>
-            ))}
+            {alternatives.map((g) => {
+              const either = g.courses.length === 2 ? 'duas' : g.courses.length
+              return groupMet(g) ? (
+                <p key={g.id} className="lead" style={{ fontSize: 12.5, marginTop: 8 }}>
+                  {g.name}: basta uma das {either}.
+                </p>
+              ) : (
+                <p key={g.id} className="lead" style={{ fontSize: 13, marginTop: 8, color: 'var(--color-ink)', fontWeight: 600 }}>
+                  {g.name}: basta uma das {either}. Toque na que você fez.
+                </p>
+              )
+            })}
           </section>
         )
       })}

@@ -1,3 +1,4 @@
+import { withAlternatives, type CurriculumIndex } from './curriculum'
 import type { AppData, Plan } from './model'
 import { addSemesters, firstOpenSemester, isSemesterOver, semesterDiff, type SemesterId } from './semesters'
 
@@ -13,6 +14,17 @@ export function trimPlan(plan: Plan): Plan {
 /** Semesters the UI shows: every semester with courses plus one empty one at the end. */
 export function visibleSemesterCount(plan: Plan): number {
   return trimPlan(plan).semesters.length + 1
+}
+
+/**
+ * Empty semesters past the last one with courses that the semester view can step into. More than one
+ * lets a student leave a gap (exchange, a semester off) or reach a once-a-year course's next offering.
+ */
+export const EMPTY_SEMESTERS_AHEAD = 4
+
+/** Index of the last semester the semester view can show. */
+export function lastNavigableSemester(plan: Plan): number {
+  return trimPlan(plan).semesters.length + EMPTY_SEMESTERS_AHEAD - 1
 }
 
 export function removeCourse(plan: Plan, code: string): Plan {
@@ -54,15 +66,25 @@ export function copyName(plans: Plan[], name: string): string {
   for (let n = 2; ; n++) if (!names.has(`${name} (cópia ${n})`)) return `${name} (cópia ${n})`
 }
 
-/** Marks courses done or not done. Courses marked done leave every plan, since they're no longer planned. */
-export function setDone(data: AppData, codes: string[], done: boolean): AppData {
+/**
+ * Marks courses done or not done. Courses marked done leave every plan, since they're no longer
+ * planned, and so do the alternatives they make unnecessary (e.g. the other Segurança course).
+ */
+export function setDone(data: AppData, codes: string[], done: boolean, index: CurriculumIndex): AppData {
   const set = new Set(data.done)
   for (const code of codes) {
     if (done) set.add(code)
     else set.delete(code)
   }
-  const plans = done ? data.plans.map((p) => codes.reduce(removeCourse, p)) : data.plans
-  return { ...data, done: [...set], plans }
+  if (!done) return { ...data, done: [...set] }
+  const leaving = withAlternatives(index, codes)
+  return { ...data, done: [...set], plans: data.plans.map((p) => leaving.reduce(removeCourse, p)) }
+}
+
+/** Plans that would lose a course if `codes` were marked done (see `setDone`). */
+export function plansAffectedByDone(data: AppData, codes: string[], index: CurriculumIndex): Plan[] {
+  const leaving = withAlternatives(index, codes)
+  return data.plans.filter((p) => p.semesters.some((s) => s.some((c) => leaving.includes(c))))
 }
 
 export function updatePlan(data: AppData, id: string, update: (plan: Plan) => Plan): AppData {
@@ -139,8 +161,13 @@ export function pendingSemesterEnd(data: AppData, today: Date): SemesterEnd | nu
  * Closes a finished semester: confirmed courses become done, and the semester leaves every plan
  * that starts there. Courses that weren't confirmed simply become unplanned.
  */
-export function applySemesterEnd(data: AppData, semester: SemesterId, confirmed: string[]): AppData {
-  const withDone = setDone(data, confirmed, true)
+export function applySemesterEnd(
+  data: AppData,
+  semester: SemesterId,
+  confirmed: string[],
+  index: CurriculumIndex,
+): AppData {
+  const withDone = setDone(data, confirmed, true, index)
   return {
     ...withDone,
     plans: withDone.plans.map((p) => (p.start === semester ? dropFirstSemester(p) : p)),

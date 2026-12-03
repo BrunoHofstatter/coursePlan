@@ -30,14 +30,48 @@ describe('storage', () => {
     const store = memoryStore()
     expect(saveData(store, data, index, now)).toBe(true)
     expect(JSON.parse(store.items[STORAGE_KEY])).toMatchObject({ schemaVersion: 1, curriculumVersion: 1, degreeId: 'engenharia-de-energia' })
-    expect(loadData(store, index, now)).toEqual({ status: 'loaded', data })
+    expect(loadData(store, index, now)).toEqual({ status: 'loaded', data, canSave: true })
   })
 
   it('keeps unreadable saved data under a backup key instead of throwing it away', () => {
     const store = memoryStore({ [STORAGE_KEY]: '{not json' })
     const result = loadData(store, index, now)
-    expect(result.status).toBe('recovered')
+    expect(result).toMatchObject({ status: 'recovered', canSave: true })
     expect(Object.values(store.items)).toContain('{not json')
+  })
+
+  it('turns saving off when unreadable data cannot be copied, so it is never overwritten', () => {
+    const store: KeyValueStore = {
+      getItem: () => '{not json',
+      setItem: () => {
+        throw new Error('QuotaExceededError')
+      },
+    }
+    expect(loadData(store, index, now)).toMatchObject({ status: 'unreadable', canSave: false })
+  })
+
+  it('works in memory when the browser blocks storage', () => {
+    expect(loadData(null, index, now)).toMatchObject({ status: 'unavailable', canSave: false })
+  })
+
+  it('rejects data from a newer curriculum version instead of dropping its courses', () => {
+    const newer = { ...toSaved(data, index, now), curriculumVersion: 2 }
+    expect(importFile(JSON.stringify(newer), index)).toMatchObject({ ok: false, error: expect.stringContaining('mais novo') })
+  })
+
+  it('drops a planned Segurança course when the other one is done', () => {
+    const both = {
+      ...toSaved(data, index, now),
+      done: ['MED05011'],
+      plans: [{ id: 'a', name: 'P', start: '2027/1', semesters: [['ENG03055', 'MAT01354']] }],
+    }
+    const result = importFile(JSON.stringify(both), index)
+    expect(result.ok && result.data.plans[0].semesters).toEqual([['MAT01354']])
+  })
+
+  it('rejects semesters outside the supported years', () => {
+    const old = { ...toSaved(data, index, now), plans: [{ id: 'a', name: 'P', start: '0999/1', semesters: [['MAT01354']] }] }
+    expect(importFile(JSON.stringify(old), index)).toMatchObject({ ok: false })
   })
 
   it('round-trips through an exported file', () => {

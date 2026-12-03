@@ -110,6 +110,44 @@ describe('App', () => {
     expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).plans).toHaveLength(3)
   })
 
+  it('never marks both Segurança courses with "Marcar etapa inteira"', async () => {
+    const user = userEvent.setup()
+    render(<App today={DEC_3_2026} />)
+    const etapa10 = screen.getByRole('region', { name: 'Etapa 10' })
+    await user.click(within(etapa10).getByRole('button', { name: 'Marcar etapa inteira' }))
+    const done = JSON.parse(localStorage.getItem(STORAGE_KEY)!).done
+    expect(done).toEqual(expect.arrayContaining(['ESTAGIO', 'TCC']))
+    expect(done).not.toContain('ENG03055')
+    expect(done).not.toContain('MED05011')
+    expect(within(etapa10).getByText('2 de 3 feitas')).toBeInTheDocument()
+    expect(within(etapa10).getByText(/Toque na que você fez/)).toBeInTheDocument()
+
+    await user.click(within(etapa10).getByRole('button', { name: /Higiene e Segurança do Trabalho/ }))
+    expect(within(etapa10).getByText('3 de 3 feitas')).toBeInTheDocument()
+    expect(within(etapa10).getByRole('button', { name: 'Desmarcar etapa' })).toBeInTheDocument()
+  })
+
+  it('lets the semester view step into a few empty semesters ahead', async () => {
+    const user = userEvent.setup()
+    render(<App today={DEC_3_2026} />)
+    await user.click(nav().getByRole('button', { name: /Semestre/ }))
+    for (const next of ['2027/1', '2027/2', '2028/1']) {
+      await user.click(screen.getByRole('button', { name: `Próximo semestre: ${next}` }))
+    }
+    expect(screen.getByRole('region', { name: 'Semestre 2028/1' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Próximo semestre' })).toBeDisabled()
+  })
+
+  it('takes changes saved by another tab instead of overwriting them', async () => {
+    render(<App today={DEC_3_2026} />)
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!)
+    const fromOtherTab = JSON.stringify({ ...saved, done: ['MAT01353'] })
+    localStorage.setItem(STORAGE_KEY, fromOtherTab)
+    window.dispatchEvent(new StorageEvent('storage', { key: STORAGE_KEY, newValue: fromOtherTab }))
+    expect(await screen.findByText('6 cr feitos')).toBeInTheDocument()
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(fromOtherTab)
+  })
+
   it('asks to mark the finished semester as done and drops it from the plans', async () => {
     const user = userEvent.setup()
     render(<App today={DEC_3_2026} />)

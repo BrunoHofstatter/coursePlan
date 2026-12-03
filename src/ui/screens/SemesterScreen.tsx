@@ -16,6 +16,8 @@ interface SemesterScreenProps {
   ctx: PlanContext
   /** Index of the semester being viewed. */
   current: number
+  /** Index of the last semester the view can step to. */
+  lastSemester: number
   onChangeSemester: (i: number) => void
   showAll: boolean
   onToggleShowAll: () => void
@@ -55,7 +57,9 @@ function Gauge({ credits }: { credits: number }) {
 
 export function SemesterScreen(props: SemesterScreenProps) {
   const { ctx, current: i, onChangeSemester, showAll } = props
-  const count = visibleSemesterCount(ctx.plan)
+  const last = props.lastSemester
+  // One pip per semester with courses, the empty one after them, and any empty one being viewed.
+  const pips = Math.max(visibleSemesterCount(ctx.plan), i + 1)
   const label = semesterAt(ctx, i)
   const credits = creditsIn(ctx, i)
   const before = etapaAfter(ctx, i - 1)
@@ -78,7 +82,7 @@ export function SemesterScreen(props: SemesterScreenProps) {
     const dy = e.changedTouches[0].clientY - touch.current.y
     touch.current = null
     if (Math.abs(dx) <= 70 || Math.abs(dx) <= Math.abs(dy) * 1.5) return
-    if (dx < 0 && i < count - 1) onChangeSemester(i + 1)
+    if (dx < 0 && i < last) onChangeSemester(i + 1)
     else if (dx > 0 && i > 0) onChangeSemester(i - 1)
   }
 
@@ -112,7 +116,7 @@ export function SemesterScreen(props: SemesterScreenProps) {
             <div className="k">Semestre</div>
             <div className="s">{label}</div>
             <div className="pips" aria-hidden>
-              {Array.from({ length: count }, (_, k) => (
+              {Array.from({ length: pips }, (_, k) => (
                 <i key={k} className={k === i ? 'on' : ''} />
               ))}
             </div>
@@ -120,9 +124,9 @@ export function SemesterScreen(props: SemesterScreenProps) {
           <button
             type="button"
             className="navbtn"
-            disabled={i >= count - 1}
+            disabled={i >= last}
             onClick={() => onChangeSemester(i + 1)}
-            aria-label={i < count - 1 ? `Próximo semestre: ${semesterAt(ctx, i + 1)}` : 'Próximo semestre'}
+            aria-label={i < last ? `Próximo semestre: ${semesterAt(ctx, i + 1)}` : 'Próximo semestre'}
           >
             <ChevronRight size={24} strokeWidth={2.6} />
           </button>

@@ -14,12 +14,19 @@ export function parseSemester(id: SemesterId): Semester {
   return { year: Number(m[1]), term: Number(m[2]) as Term }
 }
 
+/** Years the app accepts in saved or imported data. */
+export const MIN_YEAR = 2000
+export const MAX_YEAR = 2099
+
+/** A well-formed label in the supported range, e.g. "2027/1". */
 export function isSemesterId(value: unknown): value is SemesterId {
-  return typeof value === 'string' && /^\d{4}\/[12]$/.test(value)
+  if (typeof value !== 'string' || !/^\d{4}\/[12]$/.test(value)) return false
+  const year = Number(value.slice(0, 4))
+  return year >= MIN_YEAR && year <= MAX_YEAR
 }
 
 export function formatSemester(s: Semester): SemesterId {
-  return `${s.year}/${s.term}`
+  return `${String(s.year).padStart(4, '0')}/${s.term}`
 }
 
 /** Number of semesters from `a` to `b` (negative when `b` is earlier). */

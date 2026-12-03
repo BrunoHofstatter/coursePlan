@@ -7,10 +7,11 @@ import { campusName, offeringText, reasonText } from '../text'
 interface CourseSheetProps {
   ctx: PlanContext
   code: string
-  /** Semester the sheet was opened from; used when the course isn't planned anywhere. */
+  /** Semester the sheet was opened from. Requirements are checked for this semester. */
   contextSemester: number
   onOpenCourse: (code: string, semester: number) => void
   onTogglePlanned: (code: string, semester: number) => void
+  onMove: (code: string, semester: number) => void
   onGoToSemester: (semester: number) => void
   onGoToDone: () => void
 }
@@ -20,7 +21,8 @@ export function CourseSheet(props: CourseSheetProps) {
   const { ctx, code } = props
   const course = getCourse(ctx.index, code)
   const at = plannedAt(ctx, code)
-  const i = at ?? props.contextSemester
+  // Requirements are shown for the semester the student was looking at; the banner says where it's planned.
+  const i = props.contextSemester
   const label = semesterAt(ctx, i)
   const done = isDone(ctx, code)
   const check = checkCourse(ctx, code, i)
@@ -28,10 +30,18 @@ export function CourseSheet(props: CourseSheetProps) {
 
   let banner: { cls: string; icon: ReactNode; text: string }
   if (done) banner = { cls: 'done', icon: <Check strokeWidth={3} />, text: 'Feita' }
-  else if (at !== undefined && !check.ok)
-    banner = { cls: 'warn', icon: <TriangleAlert strokeWidth={2.2} />, text: `No plano em ${label}, com aviso. ${reason}` }
-  else if (at !== undefined) banner = { cls: 'planned', icon: <Check strokeWidth={3} />, text: `No plano em ${label}` }
-  else if (check.ok) banner = { cls: 'available', icon: <Plus strokeWidth={2.6} />, text: `Disponível em ${label}` }
+  else if (at !== undefined) {
+    const atLabel = semesterAt(ctx, at)
+    const atCheck = at === i ? check : checkCourse(ctx, code, at)
+    const here = at === i ? '' : check.ok ? ` Em ${label} também daria.` : ` Em ${label}: ${reason}`
+    banner = atCheck.ok
+      ? { cls: 'planned', icon: <Check strokeWidth={3} />, text: `No plano em ${atLabel}.${here}` }
+      : {
+          cls: 'warn',
+          icon: <TriangleAlert strokeWidth={2.2} />,
+          text: `No plano em ${atLabel}, com aviso. ${reasonText(ctx, atCheck, at)}`,
+        }
+  } else if (check.ok) banner = { cls: 'available', icon: <Plus strokeWidth={2.6} />, text: `Disponível em ${label}` }
   else banner = { cls: 'locked', icon: <Lock strokeWidth={2.2} />, text: `Bloqueada em ${label}. ${reason}` }
 
   const requirementRows = course.prerequisites.map((p) => {
@@ -98,6 +108,20 @@ export function CourseSheet(props: CourseSheetProps) {
       <button type="button" onClick={props.onGoToDone}>
         Editar em Feitas
       </button>
+    )
+  } else if (at !== undefined && at !== i) {
+    const atLabel = semesterAt(ctx, at)
+    cta = (
+      <>
+        <button type="button" onClick={() => props.onGoToSemester(at)}>
+          Ir para {atLabel}
+        </button>
+        {check.ok && (
+          <button type="button" className="p" onClick={() => props.onMove(code, i)}>
+            Mover para {label}
+          </button>
+        )}
+      </>
     )
   } else if (at !== undefined) {
     cta = (

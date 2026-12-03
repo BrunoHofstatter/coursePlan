@@ -1,4 +1,4 @@
-import type { CurriculumIndex } from '../engine/curriculum'
+import { withAlternatives, type CurriculumIndex } from '../engine/curriculum'
 import type { AppData, Plan } from '../engine/model'
 import { createPlan, trimPlan } from '../engine/plans'
 import { firstOpenSemester, isSemesterId } from '../engine/semesters'
@@ -23,6 +23,17 @@ export interface SavedData {
 }
 
 export type KeyValueStore = Pick<Storage, 'getItem' | 'setItem'>
+
+/** The browser's localStorage, or null when the browser blocks it (some private modes throw on access). */
+export function browserStore(): KeyValueStore | null {
+  try {
+    const store = window.localStorage
+    store.getItem(STORAGE_KEY)
+    return store
+  } catch {
+    return null
+  }
+}
 
 export function newPlanId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
@@ -74,6 +85,12 @@ export function parseSaved(input: unknown, index: CurriculumIndex): ParseResult 
   const raw = migrate(input)
   if (typeof raw === 'string') return { ok: false, error: raw }
   if (raw.degreeId !== index.curriculum.degreeId) return { ok: false, error: 'Esse backup é de outro curso.' }
+  // Course codes are only meaningful for the curriculum version they were saved with. There is only
+  // version 1 so far; a newer version means the data came from a newer app and must not be rewritten.
+  if (typeof raw.curriculumVersion !== 'number') return { ok: false, error: 'O arquivo está incompleto ou corrompido.' }
+  if (raw.curriculumVersion > index.curriculum.version) {
+    return { ok: false, error: 'Este arquivo usa um currículo mais novo que este app. Recarregue a página e tente de novo.' }
+  }
   if (!isStringArray(raw.done) || !Array.isArray(raw.plans)) return { ok: false, error: 'O arquivo está incompleto ou corrompido.' }
 
   const dropped = new Set<string>()
@@ -83,7 +100,8 @@ export function parseSaved(input: unknown, index: CurriculumIndex): ParseResult 
     return false
   }
   const done = [...new Set(raw.done.filter(known))]
-  const doneSet = new Set(done)
+  // Done courses, and the alternatives they make unnecessary, can't also be planned.
+  const doneSet = new Set(withAlternatives(index, done))
 
   const plans: Plan[] = []
   const ids = new Set<string>()
@@ -111,32 +129,40 @@ export function parseSaved(input: unknown, index: CurriculumIndex): ParseResult 
   return { ok: true, data: { done, plans, activePlanId }, dropped: [...dropped] }
 }
 
-export type LoadResult =
-  | { status: 'new'; data: AppData }
-  | { status: 'loaded'; data: AppData }
-  /** Saved data couldn't be read. It was kept under a backup key and the app started fresh. */
-  | { status: 'recovered'; data: AppData }
+export interface LoadResult {
+  /**
+   * new: first visit. loaded: saved data read fine.
+   * recovered: saved data couldn't be read; it was copied to a backup key and the app started fresh.
+   * unreadable: saved data couldn't be read and couldn't be copied; saving is off so it isn't overwritten.
+   * unavailable: the browser blocks storage; the app works in memory only.
+   */
+  status: 'new' | 'loaded' | 'recovered' | 'unreadable' | 'unavailable'
+  data: AppData
+  /** False when saving would destroy something or can't work at all. */
+  canSave: boolean
+}
 
-export function loadData(store: KeyValueStore, index: CurriculumIndex, today: Date): LoadResult {
-  let text: string | null = null
+export function loadData(store: KeyValueStore | null, index: CurriculumIndex, today: Date): LoadResult {
+  if (!store) return { status: 'unavailable', data: newAppData(today), canSave: false }
+  let text: string | null
   try {
     text = store.getItem(STORAGE_KEY)
   } catch {
-    return { status: 'new', data: newAppData(today) }
+    return { status: 'unavailable', data: newAppData(today), canSave: false }
   }
-  if (text === null) return { status: 'new', data: newAppData(today) }
+  if (text === null) return { status: 'new', data: newAppData(today), canSave: true }
   try {
     const parsed = parseSaved(JSON.parse(text), index)
-    if (parsed.ok) return { status: 'loaded', data: parsed.data }
+    if (parsed.ok) return { status: 'loaded', data: parsed.data, canSave: true }
   } catch {
     // fall through to recovery
   }
   try {
     store.setItem(`${STORAGE_KEY}:corrompido:${today.toISOString()}`, text)
+    return { status: 'recovered', data: newAppData(today), canSave: true }
   } catch {
-    // nothing more we can do
+    return { status: 'unreadable', data: newAppData(today), canSave: false }
   }
-  return { status: 'recovered', data: newAppData(today) }
 }
 
 /** Returns false when the browser refuses to save (private mode, storage full). */

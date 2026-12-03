@@ -1,9 +1,9 @@
 import { Calendar, ChartColumn, CircleCheck, TriangleAlert, Zap } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getCourse } from './engine/curriculum'
-import { getActivePlan, pendingSemesterEnd, visibleSemesterCount } from './engine/plans'
+import { getActivePlan, lastNavigableSemester, pendingSemesterEnd, plansAffectedByDone } from './engine/plans'
 import { doneCredits, plannedAt, planSummary, planWarnings, semesterAt } from './engine/rules'
-import type { SemesterId } from './engine/semesters'
+import { firstOpenSemester, type SemesterId } from './engine/semesters'
 import { newPlanId } from './storage/storage'
 import { Sheet } from './ui/components/Sheet'
 import { useToast } from './ui/components/Toast'
@@ -29,12 +29,13 @@ const isTab = (s: string): s is Tab => TABS.some((t) => t.id === s)
 type SheetState = { kind: 'course'; code: string; semester: number } | { kind: 'plans' }
 
 export default function App({ today: todayProp }: { today?: Date } = {}) {
-  const [today] = useState(() => todayProp ?? new Date())
-  const { data, dispatch, ctx, loadStatus, saveFailed } = useAppState(today)
+  const [today, setToday] = useState(() => todayProp ?? new Date())
+  const { data, dispatch, ctx, loadStatus, notSaving } = useAppState(today)
   const toast = useToast()
   // The last opened sheet stays mounted while it slides away; `sheetOpen` says whether it's showing.
   const [sheet, setSheet] = useState<SheetState | null>(null)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [endPostponed, setEndPostponed] = useState(false)
 
   // Tabs live in the URL hash so reloads and the back button keep your place.
   const [tab, setTab] = useState<Tab>(() => {
@@ -43,13 +44,34 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
     return loadStatus === 'new' ? 'feitas' : 'semestre'
   })
   useEffect(() => {
+    // Give the first history entry its tab, so Back from another tab returns to it.
+    if (!isTab(window.location.hash.slice(1))) history.replaceState(null, '', `#${tab}`)
     const onHash = () => {
       const hash = window.location.hash.slice(1)
-      if (isTab(hash)) setTab(hash)
+      if (!isTab(hash)) return
+      setTab(hash)
+      setSheetOpen(false)
     }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
+    // Runs once: `tab` is only read for the initial entry.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // A tab left open across a semester boundary picks up the new date when it comes back.
+  useEffect(() => {
+    if (todayProp) return
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return
+      const now = new Date()
+      if (firstOpenSemester(now) === firstOpenSemester(today)) return
+      setToday(now)
+      setEndPostponed(false)
+      dispatch({ type: 'rollover', today: now })
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [today, todayProp, dispatch])
   const go = useCallback((next: Tab) => {
     setSheetOpen(false)
     setTab(next)
@@ -60,10 +82,11 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
   const [semester, setSemester] = useState(0)
   const [showAll, setShowAll] = useState(false)
   const [noticeClosed, setNoticeClosed] = useState(false)
-  const [endPostponed, setEndPostponed] = useState(false)
 
   const plan = getActivePlan(data)
-  const current = Math.min(semester, visibleSemesterCount(plan) - 1)
+  // Keep the selected semester in range when the plan shrinks, so a later change can't jump the view.
+  const current = Math.min(semester, lastNavigableSemester(plan))
+  if (current !== semester) setSemester(current)
   const warnings = useMemo(() => planWarnings(ctx), [ctx])
   const summary = useMemo(() => planSummary(ctx), [ctx])
   const semesterEnd = useMemo(() => pendingSemesterEnd(data, today), [data, today])
@@ -91,10 +114,10 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
   }
 
   const setDone = (codes: string[], done: boolean) => {
-    const leaving = done ? codes.filter((code) => plannedAt(ctx, code) !== undefined) : []
+    const affected = done ? plansAffectedByDone(data, codes, curriculum) : []
     dispatch({ type: 'setDone', codes, done })
-    if (leaving.length === 1) toast.show(`${getCourse(curriculum, leaving[0]).shortName} feita: saiu do plano`)
-    else if (leaving.length > 1) toast.show(`${leaving.length} disciplinas feitas saíram do plano`)
+    if (affected.length === 1) toast.show(`Feita: saiu do plano “${affected[0].name}”`)
+    else if (affected.length > 1) toast.show(`Feita: saiu de ${affected.length} planos`)
   }
 
   const selectPlan = (id: string) => {
@@ -115,13 +138,22 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
   }
 
   let notice: string | null = null
-  if (saveFailed) notice = 'Este navegador não está salvando seus dados. Exporte um backup em “Seus planos” para não perder nada.'
+  if (loadStatus === 'unreadable')
+    notice =
+      'Não deu para ler os dados salvos neste navegador. Para não apagá-los, nada do que você fizer agora será salvo.'
+  else if (loadStatus === 'unavailable')
+    notice = 'Este navegador bloqueia o armazenamento. Nada será salvo: exporte um backup em “Seus planos” antes de sair.'
+  else if (notSaving)
+    notice = 'Este navegador não está salvando seus dados. Exporte um backup em “Seus planos” para não perder nada.'
   else if (loadStatus === 'recovered')
     notice = 'Não deu para ler os dados salvos, então o app começou do zero. Uma cópia dos dados antigos ficou guardada neste navegador.'
 
+  const endSheetOpen = semesterEnd !== null && !endPostponed && !sheetOpen
+  const modalOpen = sheetOpen || endSheetOpen
+
   return (
     <>
-      <div className="app">
+      <div className="app" inert={modalOpen}>
         <header className="top">
           <button
             type="button"
@@ -155,6 +187,7 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
             <SemesterScreen
               ctx={ctx}
               current={current}
+              lastSemester={lastNavigableSemester(plan)}
               onChangeSemester={setSemester}
               showAll={showAll}
               onToggleShowAll={() => setShowAll((v) => !v)}
@@ -180,7 +213,7 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
         </main>
       </div>
 
-      <nav className="nav" aria-label="Telas">
+      <nav className="nav" aria-label="Telas" inert={modalOpen}>
         {TABS.map(({ id, label, Icon }) => (
           <button
             type="button"
@@ -207,6 +240,7 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
             contextSemester={sheet.semester}
             onOpenCourse={openCourse}
             onTogglePlanned={togglePlanned}
+            onMove={moveCourse}
             onGoToSemester={goToSemester}
             onGoToDone={() => go('feitas')}
           />
@@ -233,7 +267,7 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
               toast.show('Plano excluído')
             }}
             onImport={(imported) => {
-              dispatch({ type: 'replaceAll', data: imported })
+              dispatch({ type: 'replaceAll', data: imported, today })
               setSemester(0)
               setSheetOpen(false)
               toast.show('Backup importado')
@@ -243,7 +277,7 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
       </Sheet>
 
       <Sheet
-        open={semesterEnd !== null && !endPostponed && !sheetOpen}
+        open={endSheetOpen}
         onClose={() => setEndPostponed(true)}
         label="Semestre terminou"
       >
