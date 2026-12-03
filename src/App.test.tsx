@@ -1,0 +1,134 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import App from './App'
+import { STORAGE_KEY } from './storage/storage'
+
+// Smoke tests for the main flows. The rules themselves are tested in src/engine.
+
+const DEC_3_2026 = new Date('2026-12-03T12:00:00')
+
+beforeEach(() => {
+  localStorage.clear()
+  window.location.hash = ''
+  window.scrollTo = vi.fn()
+})
+afterEach(cleanup)
+
+const nav = () => within(screen.getByRole('navigation', { name: 'Telas' }))
+
+async function markEtapas(user: ReturnType<typeof userEvent.setup>, count: number) {
+  for (let k = 0; k < count; k++) {
+    await user.click(screen.getAllByRole('button', { name: 'Marcar etapa inteira' })[0])
+  }
+}
+
+describe('App', () => {
+  it('starts a new user on Feitas and counts credits as courses are marked done', async () => {
+    const user = userEvent.setup()
+    render(<App today={DEC_3_2026} />)
+    expect(nav().getByRole('button', { name: /Feitas/ })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('0 cr feitos')).toBeInTheDocument()
+    await markEtapas(user, 2)
+    expect(screen.getByText('56 cr feitos')).toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).done).toHaveLength(12)
+  })
+
+  it('plans a course in the current semester and shows it in the hero and the overview', async () => {
+    const user = userEvent.setup()
+    render(<App today={DEC_3_2026} />)
+    await markEtapas(user, 2)
+    await user.click(nav().getByRole('button', { name: /Semestre/ }))
+
+    expect(screen.getByRole('region', { name: 'Semestre 2026/2' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Planejar Equações Diferenciais II em 2026/2' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Eq. Diferenciais II no plano de 2026/2')
+    expect(screen.getByRole('button', { name: 'Tirar Equações Diferenciais II de 2026/2' })).toHaveAttribute('aria-pressed', 'true')
+
+    // Matemática Aplicada II needs Eq. Diferenciais II in an earlier semester: locked here, available next.
+    await user.click(screen.getByRole('button', { name: 'Mostrar todas' }))
+    expect(screen.getByRole('button', { name: 'Matemática Aplicada II está bloqueada em 2026/2' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: /Próximo semestre: 2027\/1/ }))
+    expect(screen.getByRole('button', { name: 'Planejar Matemática Aplicada II em 2027/1' })).toBeEnabled()
+
+    await user.click(nav().getByRole('button', { name: /Caminho/ }))
+    expect(screen.getByRole('button', { name: 'Abrir 2026/2' })).toBeInTheDocument()
+    expect(screen.getByText('Plano incompleto')).toBeInTheDocument()
+  })
+
+  it('opens the course sheet with prerequisites and closes it with Esc', async () => {
+    const user = userEvent.setup()
+    render(<App today={DEC_3_2026} />)
+    await markEtapas(user, 2)
+    await user.click(nav().getByRole('button', { name: /Semestre/ }))
+    await user.click(screen.getByText('Termodinâmica A'))
+
+    const dialog = screen.getByRole('dialog', { name: 'Disciplina' })
+    expect(within(dialog).getByRole('heading', { name: 'Termodinâmica A' })).toBeInTheDocument()
+    expect(within(dialog).getByText('Física III-C')).toBeInTheDocument()
+    expect(within(dialog).getByText('Disponível em 2026/2')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('dialog', { name: 'Disciplina', hidden: true })).toHaveAttribute('inert')
+  })
+
+  it('flags a planned course when a done prerequisite is unmarked', async () => {
+    const user = userEvent.setup()
+    render(<App today={DEC_3_2026} />)
+    await markEtapas(user, 2)
+    await user.click(nav().getByRole('button', { name: /Semestre/ }))
+    await user.click(screen.getByRole('button', { name: 'Planejar Equações Diferenciais II em 2026/2' }))
+
+    await user.click(nav().getByRole('button', { name: /Feitas/ }))
+    await user.click(screen.getByRole('button', { name: /Cálculo e Geometria Analítica II-A/ }))
+    expect(nav().getByLabelText('1 aviso')).toBeInTheDocument()
+
+    await user.click(nav().getByRole('button', { name: /Avisos/ }))
+    expect(screen.getByText('1 coisa para ajeitar')).toBeInTheDocument()
+    expect(screen.getByText('Falta: Cálculo e Geometria Analítica II-A')).toBeInTheDocument()
+  })
+
+  it('creates, duplicates and renames plans from the plan pill', async () => {
+    const user = userEvent.setup()
+    render(<App today={DEC_3_2026} />)
+    await user.click(screen.getByRole('button', { name: /Trocar ou gerenciar planos/ }))
+    const sheet = within(screen.getByRole('dialog', { name: 'Seus planos' }))
+
+    await user.click(sheet.getByRole('button', { name: 'Novo plano' }))
+    await user.click(sheet.getByRole('button', { name: '2027/1' }))
+    await user.click(sheet.getByRole('button', { name: 'Criar plano' }))
+    expect(screen.getByRole('button', { name: /Plano: Plano 2\./ })).toBeInTheDocument()
+
+    await user.click(sheet.getByRole('button', { name: 'Duplicar Plano 2' }))
+    expect(screen.getByRole('button', { name: /Plano: Plano 2 \(cópia\)\./ })).toBeInTheDocument()
+
+    await user.click(sheet.getByRole('button', { name: 'Renomear Plano principal' }))
+    const input = sheet.getByRole('textbox', { name: 'Nome do plano' })
+    await user.clear(input)
+    await user.type(input, 'Com pesquisa{Enter}')
+    expect(sheet.getByText('Com pesquisa')).toBeInTheDocument()
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).plans).toHaveLength(3)
+  })
+
+  it('asks to mark the finished semester as done and drops it from the plans', async () => {
+    const user = userEvent.setup()
+    render(<App today={DEC_3_2026} />)
+    await markEtapas(user, 2)
+    await user.click(nav().getByRole('button', { name: /Semestre/ }))
+    await user.click(screen.getByRole('button', { name: 'Planejar Equações Diferenciais II em 2026/2' }))
+    await user.click(screen.getByRole('button', { name: 'Planejar Termodinâmica A em 2026/2' }))
+    cleanup()
+
+    render(<App today={new Date('2027-01-05T12:00:00')} />)
+    const dialog = within(screen.getByRole('dialog', { name: 'Semestre terminou' }))
+    expect(dialog.getByRole('heading', { name: '2026/2 terminou' })).toBeInTheDocument()
+    await user.click(dialog.getByRole('button', { name: /Termodinâmica A/ })) // failed it
+    await user.click(dialog.getByRole('button', { name: 'Marcar 1 como feita' }))
+
+    expect(screen.getByText('62 cr feitos')).toBeInTheDocument()
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!)
+    expect(saved.done).toContain('MAT01167')
+    expect(saved.done).not.toContain('ENG03367')
+    expect(saved.plans[0]).toMatchObject({ start: '2027/1', semesters: [] })
+  })
+})

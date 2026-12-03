@@ -10,6 +10,8 @@ export interface Course {
   /** Official UFRGS code, e.g. "MAT01353". Unique within a curriculum version. */
   code: string
   name: string
+  /** Short name for tight spots (overview blocks, chain chips, toasts). Full `name` everywhere else. */
+  shortName: string
   /** Official credits. Used for credit requirements and all displayed totals. */
   credits: number
   /**

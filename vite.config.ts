@@ -7,4 +7,7 @@ export default defineConfig({
   // GitHub Pages serves the site at https://<user>.github.io/coursePlan/
   base: '/coursePlan/',
   plugins: [react(), tailwindcss()],
+  test: {
+    setupFiles: ['./src/test-setup.ts'],
+  },
 })

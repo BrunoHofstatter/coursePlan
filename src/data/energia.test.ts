@@ -45,6 +45,15 @@ describe('energia curriculum data', () => {
     for (const c of onceAYear) expect(c.offeredIn).toEqual([c.etapa % 2 === 1 ? 1 : 2])
   })
 
+  it('has readable, unique short names', () => {
+    const shorts = energia.courses.map((c) => c.shortName)
+    expect(new Set(shorts).size).toBe(shorts.length)
+    for (const c of energia.courses) {
+      expect(c.shortName, c.code).not.toMatch(/^[A-Z]{3}\d{5}$/)
+      expect(c.shortName.length, c.code).toBeLessThanOrEqual(22)
+    }
+  })
+
   it('tags 13 courses as Vale and leaves only Estágio and TCC without a campus', () => {
     expect(energia.courses.filter((c) => c.campus === 'vale')).toHaveLength(13)
     expect(energia.courses.filter((c) => c.campus === null).map((c) => c.code).sort()).toEqual(['ESTAGIO', 'TCC'])
