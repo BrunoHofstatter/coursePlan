@@ -161,6 +161,19 @@ describe('App', () => {
     expect(await within(mecanica).findByText(/pode adiar/)).toBeInTheDocument()
   })
 
+  it('shows no Folga for a locked course (it can’t be taken where it was opened)', async () => {
+    const user = userEvent.setup()
+    render(<App today={DEC_3_2026} />)
+    await markEtapas(user, 2)
+    await user.click(nav().getByRole('button', { name: /Semestre/ }))
+    await user.click(screen.getByRole('button', { name: 'Mostrar todas' }))
+    const tcc = screen.getByRole('button', { name: /Trabalho de Conclusão de Curso/, pressed: false })
+    await user.click(tcc.closest('.card')!.querySelector('.body') as HTMLElement)
+    const dialog = within(screen.getByRole('dialog', { name: 'Disciplina' }))
+    expect(dialog.getByRole('button', { name: 'Bloqueada em 2026/2' })).toBeDisabled()
+    expect(dialog.queryByRole('heading', { name: 'Folga' })).toBeNull()
+  })
+
   it('builds an auto-plan from Caminho and saves it as a new plan', async () => {
     const user = userEvent.setup()
     render(<App today={DEC_3_2026} />)

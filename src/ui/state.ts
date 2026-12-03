@@ -119,7 +119,11 @@ export function useAppState(today: Date): AppState {
       if (e.key !== STORAGE_KEY || e.newValue === null) return
       try {
         const parsed = parseSaved(JSON.parse(e.newValue), curriculum)
-        if (!parsed.ok) return
+        if (!parsed.ok) {
+          // A newer app saved in another tab: stop saving, so this older tab can't overwrite it.
+          if (parsed.newer) setSaveFailed(true)
+          return
+        }
         fromOtherTab.current = true
         dispatch({ type: 'replaceAll', data: parsed.data, today: new Date() })
       } catch {

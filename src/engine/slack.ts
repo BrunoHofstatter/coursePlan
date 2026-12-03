@@ -48,9 +48,12 @@ export function courseSlack(
 ): SlackResult | null {
   const doneSet = new Set(done)
   const ctx = createContext(index, doneSet, plan)
-  if (planWarnings(ctx).length) return null
   let semesters = plan.semesters
-  if (remainingCourses(ctx).length > 0) {
+  if (remainingCourses(ctx).length === 0) {
+    // A complete plan with warnings has no trustworthy graduation date to measure against.
+    if (planWarnings(ctx).length) return null
+  } else {
+    // The completion is validated, so a warning it can't fix (and so no completion) means null.
     const completion = bestSchedule(index, doneSet, plan, settings)
     if (!completion.ok) return null
     semesters = completion.semesters
@@ -83,5 +86,17 @@ export function courseSlack(
       latest.set(code, at + k)
     }
   })
+  // An alternative the reference didn't pick (the other Segurança course) could take the picked one's
+  // place, so it gets the same slack.
+  for (const group of index.curriculum.alternatives) {
+    const picked = group.courses.find((c) => latest.has(c))
+    // Only when the auto-plan picked it; one the student placed simply covers the requirement.
+    if (!picked || fixedAt.has(picked)) continue
+    for (const other of group.courses) {
+      if (latest.has(other) || doneSet.has(other)) continue
+      slack.set(other, slack.get(picked)!)
+      latest.set(other, latest.get(picked)!)
+    }
+  }
   return { slack, latest, graduation }
 }

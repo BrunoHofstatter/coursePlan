@@ -35,7 +35,8 @@ export function CourseSheet(props: CourseSheetProps) {
   const check = checkCourse(ctx, code, i)
   const reason = reasonText(ctx, check, i)
   // Slack seen from the semester the sheet was opened from, like the card that opened it.
-  const slackInfo = done ? null : slackAt(props.slack, code, i)
+  // Not for a locked course: it can't be taken here, so "how long it can wait" from here is meaningless.
+  const slackInfo = done || (at === undefined && !check.ok) ? null : slackAt(props.slack, code, i)
 
   let banner: { cls: string; icon: ReactNode; text: string }
   if (done) banner = { cls: 'done', icon: <Check strokeWidth={3} />, text: 'Feita' }
@@ -199,8 +200,8 @@ export function CourseSheet(props: CourseSheetProps) {
                   ? 'Se ela escorregar, a formatura escorrega junto.'
                   : `Dá para empurrar até ${slackInfo.atLeast ? 'pelo menos ' : ''}${semesterAt(ctx, slackInfo.latest)} sem mudar a data de formatura.`}{' '}
                 {props.planComplete
-                  ? `Formatura do plano: ${semesterAt(ctx, props.slack!.graduation)}.`
-                  : `Conta como se o resto do plano fosse completado automaticamente, com formatura em ${semesterAt(ctx, props.slack!.graduation)}.`}
+                  ? `Formatura do plano: ${semesterAt(ctx, props.slack!.graduation)} (contando só as obrigatórias).`
+                  : `Conta como se o resto do plano fosse completado automaticamente, com formatura em ${semesterAt(ctx, props.slack!.graduation)} (contando só as obrigatórias).`}
               </small>
             </p>
           </div>

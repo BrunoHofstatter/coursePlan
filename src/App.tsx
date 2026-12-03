@@ -284,6 +284,7 @@ export default function App({ today: todayProp }: { today?: Date } = {}) {
             key={`${plan.id}-${autoKey}`}
             ctx={ctx}
             plans={data.plans}
+            open={sheetOpen && sheet?.kind === 'autoplan'}
             onChangeSettings={(settings) => dispatch({ type: 'updateSettings', id: plan.id, settings })}
             onSave={(made) => {
               dispatch({ type: 'addPlan', plan: { ...made, id: newPlanId() } })

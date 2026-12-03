@@ -75,6 +75,28 @@ describe('schedule', () => {
     expect(s.added.has('MAT01167')).toBe(false)
   })
 
+  it('schedules prerequisites of a course the student placed before it', () => {
+    // Combustíveis fixed in 2027/2 needs Termodinâmica A in 2027/1, even though more urgent courses compete.
+    const fixed = plan('2027/1', [[], ['ENG03077']])
+    const settings: AutoPlanSettings = { cap: 12 }
+    const s = bestSchedule(index, BRUNO, fixed, settings)
+    expect(s.ok).toBe(true)
+    expect(s.semesters[0]).toContain('ENG03367')
+    expectValid(BRUNO, { ...fixed, semesters: s.semesters }, settings, fixed)
+  })
+
+  it('reports a conflict when a placed course can’t get its prerequisites in time', () => {
+    const result = autoPlan(index, BRUNO, plan('2027/1', [[], ['MAT01168']]), { cap: 28, locked: [0] })
+    expect(result).toMatchObject({ feasible: false, blocked: { reason: 'conflict', codes: ['MAT01168'] } })
+  })
+
+  it('balances using per-semester limits above the default cap', () => {
+    const settings: AutoPlanSettings = { cap: 18, capOverrides: { 0: 32, 1: 32 } }
+    const r = autoPlan(index, BRUNO, plan('2027/1'), settings)
+    for (const o of r.options) expectValid(BRUNO, o.plan, settings)
+    expect(r.options.map((o) => o.kind)).toContain('balanced')
+  })
+
   it('respects per-semester cap overrides', () => {
     const settings: AutoPlanSettings = { cap: 28, capOverrides: { 0: 12 } }
     const s = schedule(index, BRUNO, plan('2027/1'), settings)
@@ -147,9 +169,17 @@ describe('autoPlan options', () => {
     expect(result.options[0].graduation).toBe(16)
   })
 
-  it('refuses when the student’s own plan has warnings', () => {
-    const result = autoPlan(index, [], plan('2027/1', [['MAT01354']]), S28)
+  it('refuses when the student’s own plan has a warning it can’t fix', () => {
+    // Cálculo I placed in the same semester as Cálculo II: only the student can move one of them.
+    const result = autoPlan(index, [], plan('2027/1', [['MAT01353', 'MAT01354']]), S28)
     expect(result).toMatchObject({ feasible: false, blocked: { reason: 'warnings', codes: ['MAT01354'] } })
+  })
+
+  it('fills in missing prerequisites of a course the student placed later', () => {
+    const fixed = plan('2027/1', [[], [], ['MAT01354']])
+    const result = autoPlan(index, [], fixed, S28)
+    expect(result.feasible).toBe(true)
+    expectValid([], result.options[0].plan, S28, fixed)
   })
 
   it('names the student’s course that makes completion impossible', () => {
@@ -200,8 +230,13 @@ describe('autoPlan options', () => {
 })
 
 describe('courseSlack', () => {
-  it('stays silent when the plan has warnings', () => {
-    expect(courseSlack(index, [], plan('2027/1', [['MAT01354']]), S28)).toBeNull()
+  it('gives the unpicked Segurança course the same slack as the picked one', () => {
+    const result = courseSlack(index, BRUNO, plan('2027/1'), S28)!
+    expect(result.latest.get('MED05011')).toBe(result.latest.get('ENG03055'))
+  })
+
+  it('stays silent when the plan has a warning that can’t be fixed', () => {
+    expect(courseSlack(index, [], plan('2027/1', [['MAT01353', 'MAT01354']]), S28)).toBeNull()
   })
 
   it('never suggests a delay that breaks a fixed credit requirement', () => {

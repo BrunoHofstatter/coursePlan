@@ -163,6 +163,18 @@ export function schedule(
   const lockedAhead = [...locked].filter((i) => i > lastFixed).length
   const horizon = lastFixed + 1 + lockedAhead + 2 * remaining.size + 2
   const notBefore = (c: Course) => options.notBefore?.get(c.code) ?? 0
+  // Prerequisites of courses the student placed must come before them: each gets a deadline
+  // (the latest semester it can go in) and is scheduled ahead of everything else when it's due.
+  const deadline = new Map<string, number>()
+  const setDeadline = (code: string, by: number) => {
+    if (!remaining.has(code) || (deadline.get(code) ?? Infinity) <= by) return
+    deadline.set(code, by)
+    for (const p of getCourse(index, code).prerequisites) setDeadline(p, by - 1)
+  }
+  semesters.forEach((codes, f) => {
+    for (const code of codes) for (const p of getCourse(index, code).prerequisites) setDeadline(p, f - 1)
+  })
+  const due = (c: Course) => deadline.get(c.code) ?? Infinity
 
   for (let i = 0; i < horizon && remaining.size > 0; i++) {
     while (semesters.length <= i) semesters.push([])
@@ -185,6 +197,7 @@ export function schedule(
     }
     candidates.sort(
       (a, b) =>
+        due(a) - due(b) ||
         (settings.maximizeOrdenamento ? a.etapa - b.etapa || annual(b) - annual(a) : 0) ||
         urgency(b) - urgency(a) ||
         tie(a, b) ||
@@ -356,11 +369,12 @@ function lightestWithin(
   settings: AutoPlanSettings,
   target: number,
 ): Schedule | null {
-  // No uniform limit below the average load can finish in time, so start there.
-  let total = coursesToPlace(index, done, plan).reduce((sum, c) => sum + capCredits(c, settings.effectiveCredits), 0)
-  for (const codes of plan.semesters) total += loadOf(index, codes.filter((c) => !done.has(c)), settings)
-  const from = Math.max(1, Math.floor(total / (target + 1)))
-  for (let limit = from; limit <= settings.cap; limit++) {
+  // The courses to add must fit in target + 1 semesters under the limit, so no limit below their
+  // average can work. The search goes up to the biggest cap (an override can be above the default).
+  const toAdd = coursesToPlace(index, done, plan).reduce((sum, c) => sum + capCredits(c, settings.effectiveCredits), 0)
+  const from = Math.max(1, Math.floor(toAdd / (target + 1)))
+  const upTo = Math.max(settings.cap, ...Object.values(settings.capOverrides ?? {}))
+  for (let limit = from; limit <= upTo; limit++) {
     const s = bestSchedule(index, done, plan, settings, { capLimit: limit })
     if (s.ok && s.semesters.length - 1 <= target) return s
   }
@@ -373,9 +387,13 @@ export function autoPlan(index: CurriculumIndex, done: Iterable<string>, plan: P
   const bound = lowerBound(index, doneSet, plan, settings)
   const fail = (blocked: Blocked): AutoPlanResult => ({ options: [], feasible: false, blocked, lowerBound: bound })
 
-  // The student's own placements must be valid first: the auto-plan never moves them.
-  const warnings = planWarnings(createContext(index, doneSet, plan))
-  if (warnings.length) return fail({ reason: 'warnings', codes: warnings.map((w) => w.code) })
+  // Warnings the auto-plan can't fix, since it never moves the student's courses: a course in a term
+  // it isn't offered, or a prerequisite the student placed in the same or a later semester. Missing
+  // prerequisites and credits can be fixed by adding courses earlier, so those go to the scheduler.
+  const unfixable = planWarnings(createContext(index, doneSet, plan)).filter(
+    (w) => !w.check.term.ok || w.check.missing.some((m) => m.plannedAt !== null),
+  )
+  if (unfixable.length) return fail({ reason: 'warnings', codes: unfixable.map((w) => w.code) })
 
   // A course heavier than every cap can never be placed.
   const caps = [settings.cap, ...Object.values(settings.capOverrides ?? {})]
@@ -385,9 +403,8 @@ export function autoPlan(index: CurriculumIndex, done: Iterable<string>, plan: P
   if (tooHeavy.length) return fail({ reason: 'cap', codes: tooHeavy })
 
   const first = bestSchedule(index, doneSet, plan, settings)
-  const graduationWithoutOrdenamento = settings.maximizeOrdenamento
-    ? bestSchedule(index, doneSet, plan, { ...settings, maximizeOrdenamento: false }).semesters.length - 1
-    : undefined
+  const without = settings.maximizeOrdenamento ? bestSchedule(index, doneSet, plan, { ...settings, maximizeOrdenamento: false }) : null
+  const graduationWithoutOrdenamento = without?.ok ? without.semesters.length - 1 : undefined
   if (!first.ok) {
     const fixed = new Set(plan.semesters.flat())
     const conflict = first.problems.filter((c) => fixed.has(c))

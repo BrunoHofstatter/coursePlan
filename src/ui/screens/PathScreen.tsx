@@ -52,7 +52,7 @@ export function PathScreen({ ctx, summary, current, onOpenSemester, onOpenCourse
           <div className="v">{summary.allDone ? 'concluída' : (graduation ?? 'incompleto')}</div>
         </div>
       </div>
-      {!summary.allDone && (
+      {summary.remaining > 0 && (
         <div className="autoplan-row">
           <button type="button" className="pill solid" onClick={onOpenAutoPlan}>
             <span className="pill-ic">
@@ -60,9 +60,7 @@ export function PathScreen({ ctx, summary, current, onOpenSemester, onOpenCourse
             </span>
           </button>
           <span className="legend-mini">
-            {summary.remaining > 0
-              ? `Completa o plano com ${summary.remaining === 1 ? 'a disciplina que falta' : `as ${summary.remaining} que faltam`}.`
-              : 'Sugere outros caminhos a partir deste plano.'}
+            {`Completa o plano com ${summary.remaining === 1 ? 'a disciplina que falta' : `as ${summary.remaining} que faltam`}.`}
           </span>
         </div>
       )}

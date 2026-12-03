@@ -1,5 +1,5 @@
 import { ArrowLeft, Lock, Minus, Plus } from 'lucide-react'
-import { useDeferredValue, useMemo, useState, type FormEvent } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { autoPlan, settingsForPlan, type AutoPlanOption, type AutoPlanResult, type OptionKind } from '../../engine/autoplan'
 import { getCourse, type CurriculumIndex } from '../../engine/curriculum'
 import { DEFAULT_PLAN_SETTINGS, MAX_CAP, MIN_CAP, type Plan, type PlanSettings } from '../../engine/model'
@@ -15,7 +15,11 @@ interface AutoPlanSheetProps {
   plans: Plan[]
   onChangeSettings: (settings: PlanSettings) => void
   onSave: (plan: Omit<Plan, 'id'>) => void
+  /** False while the sheet is closed (it stays mounted to slide away): nothing is computed then. */
+  open: boolean
 }
+
+const semestersText = (n: number) => `${n} ${plural(n, 'semestre', 'semestres')}`
 
 const TITLES: Record<OptionKind, string> = {
   fastest: 'Mais rápido',
@@ -90,7 +94,7 @@ function blockedText(result: AutoPlanResult, index: CurriculumIndex): string {
 }
 
 /** The auto-plan (docs/design-decisions.md → Auto-plan), opened from Caminho. */
-export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave }: AutoPlanSheetProps) {
+export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave, open }: AutoPlanSheetProps) {
   const plan = ctx.plan
   const settings = plan.settings ?? DEFAULT_PLAN_SETTINGS
   const [showSemesters, setShowSemesters] = useState(false)
@@ -99,12 +103,26 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave }: AutoPlan
 
   // Computing takes a moment on slow phones; the settings respond at once and the cards follow.
   // While they're catching up, the cards can't be opened, so a choice always matches its settings.
-  const deferredPlan = useDeferredValue(plan)
-  const computing = deferredPlan !== plan
-  const result = useMemo(
-    () => autoPlan(ctx.index, ctx.done, deferredPlan, settingsForPlan(deferredPlan)),
-    [ctx.index, ctx.done, deferredPlan],
+  const deferredCtx = useDeferredValue(ctx)
+  const deferredPlan = deferredCtx.plan
+  const computing = deferredCtx !== ctx
+  const result = useMemo<AutoPlanResult>(
+    () =>
+      open
+        ? autoPlan(ctx.index, deferredCtx.done, deferredPlan, settingsForPlan(deferredPlan))
+        : { options: [], feasible: true, lowerBound: { chain: 0, credits: 0 } },
+    [open, ctx.index, deferredCtx, deferredPlan],
   )
+  // The settings the cards were computed with (they lag a moment behind the controls).
+  const resultSettings = deferredPlan.settings ?? DEFAULT_PLAN_SETTINGS
+
+  // Moving between the options and a preview starts at the top, with focus on the way back.
+  const top = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!chosen) return
+    top.current?.closest('.panel')?.scrollTo?.(0, 0)
+    ;(top.current?.nextElementSibling as HTMLElement | null)?.focus()
+  }, [chosen])
   const remaining = remainingCourses(ctx).length
 
   const update = (patch: Partial<PlanSettings>) => onChangeSettings({ ...settings, ...patch })
@@ -130,7 +148,7 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave }: AutoPlan
   const overrideCount = Object.keys(settings.capOverrides).filter((s) => semesterDiff(plan.start, s) >= 0).length
 
   const ctxOf = (o: AutoPlanOption) => createContext(ctx.index, ctx.done, o.plan)
-  const unit = settings.effectiveCredits ? 'cr (efetivos)' : 'cr'
+  const unit = resultSettings.effectiveCredits ? 'cr (efetivos)' : 'cr'
 
   const save = (e: FormEvent) => {
     e.preventDefault()
@@ -143,6 +161,7 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave }: AutoPlan
     const octx = ctxOf(option)
     return (
       <form onSubmit={save}>
+        <div ref={top} />
         <button type="button" className="mini" onClick={() => setChosen(null)}>
           <ArrowLeft aria-hidden /> Voltar às opções
         </button>
@@ -150,7 +169,7 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave }: AutoPlan
           {TITLES[option.kind]}
         </h1>
         <p className="lead" style={{ marginTop: 6 }}>
-          Formatura em {semesterAt(octx, option.graduation)}* · {option.plan.semesters.length} semestres. As disciplinas
+          Formatura em {semesterAt(octx, option.graduation)}* · {semestersText(option.plan.semesters.length)}. As disciplinas
           com borda tracejada são as que você já tinha colocado.
         </p>
         <div className="aplist">
@@ -292,7 +311,8 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave }: AutoPlan
       </h2>
       {remaining === 0 && (
         <p className="lead" style={{ marginBottom: 10 }}>
-          Este plano já tem todas as obrigatórias. As opções abaixo mostram outros jeitos de arrumar o que falta fazer.
+          Este plano já tem todas as obrigatórias, e o plano automático não mexe no que você colocou. Para ver outros
+          caminhos, crie um plano novo e use o plano automático nele.
         </p>
       )}
       {!result.feasible ? (
@@ -323,7 +343,7 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave }: AutoPlan
                   <span className="ch">{`até ${o.maxLoad} ${unit}`}</span>
                 </span>
                 <span className="apcard-g">
-                  Formatura <b>{semesterAt(octx, o.graduation)}</b>* · {o.plan.semesters.length} semestres
+                  Formatura <b>{semesterAt(octx, o.graduation)}</b>* · {semestersText(o.plan.semesters.length)}
                 </span>
                 <span className="apcard-b">{BLURBS[o.kind]}</span>
                 {cost > 0 && (
@@ -331,7 +351,7 @@ export function AutoPlanSheet({ ctx, plans, onChangeSettings, onSave }: AutoPlan
                     +{cost} {plural(cost, 'semestre', 'semestres')} pelo ordenamento
                   </span>
                 )}
-                {cost <= 0 && settings.maximizeOrdenamento && o.kind === 'fastest' && (
+                {cost <= 0 && resultSettings.maximizeOrdenamento && result.graduationWithoutOrdenamento !== undefined && o.kind === 'fastest' && (
                   <span className="ch slack" style={{ alignSelf: 'flex-start' }}>
                     Ordenamento sem custo
                   </span>
